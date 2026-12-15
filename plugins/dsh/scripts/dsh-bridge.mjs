@@ -38,6 +38,7 @@ import {
   HARNESS_NPM_VERSION,
   HARNESS_SDK_JSONRPC_PACKAGE,
   inspectHarnessCheckout,
+  installLockedDsh,
   installPinnedDshFromNpm,
   normalizeMode,
   formatSupportedModes,
@@ -48,7 +49,9 @@ import {
   pinnedSdkServerInstallSpecs,
   probeProfile,
   readPluginConfig,
+  removeOldInstall,
   resolveDshBinary,
+  resolveLockedInstallDir,
   resolveNpmCliBin,
   resolveNpmInstallDir,
   runHeadlessAgent,
@@ -79,6 +82,7 @@ import {
   resolveResultJob,
   sortJobsNewestFirst
 } from "./lib/job-control.mjs";
+import { copyLockFiles, lockFailureHint, lockFileDrift, readLockSet, UNLOCKED } from "./lib/locks.mjs";
 import { describePluginBuild } from "./lib/plugin-meta.mjs";
 import { binaryAvailable, terminateProcessTree } from "./lib/process.mjs";
 import { interpolateTemplate, loadPromptTemplate } from "./lib/prompts.mjs";
@@ -249,15 +253,33 @@ async function buildCheckReport(cwd, actionsTaken = []) {
         : inspection.reason
     };
   }
-  const npm = describeNpmInstall(pluginConfig);
+  const lockSet = readLockSet();
+  // Check accepts an install the user chose to make unlocked; setup does not.
+  const npm = describeNpmInstall(pluginConfig, {
+    lockId: pluginConfig.npmLockId === UNLOCKED && lockSet ? UNLOCKED : (lockSet?.id ?? null)
+  });
   const managedNpmStale = binaryInfo.source === "npm-pin" && Boolean(npm) && !npm.ok;
-  const expectedProfileIdentity = expectedSdkProfileIdentity(pluginConfig, binaryInfo.source);
+  const expectedProfileIdentity = expectedSdkProfileIdentity(pluginConfig, binaryInfo.source, lockSet);
   const actualProfileIdentity = pluginConfig.sdkProfileVersion ?? null;
+  let profileDrifted = false;
   if (dshStatus.available && profileStatus.ready && actualProfileIdentity !== expectedProfileIdentity) {
     profileStatus = {
       ready: false,
       detail: `cc profile plugins are ${actualProfileIdentity ?? "unpinned"} (want ${expectedProfileIdentity})`
     };
+  } else if (dshStatus.available && profileStatus.ready && lockSet && profileLockSet(pluginConfig, binaryInfo.source, lockSet) === lockSet) {
+    if (lockFileDrift(lockSet, "cc", ccProfileDir())) {
+      profileDrifted = true;
+      profileStatus = {
+        ready: false,
+        detail: `the cc profile's pnpm-lock.yaml no longer matches the stored lockfile ${lockSet.id} (a plugin was added or removed by hand)`
+      };
+    }
+  }
+  if (npm?.ok && npm.lockId && npm.lockId !== UNLOCKED && lockFileDrift(lockSet, "cli", npm.prefix)) {
+    npm.ok = false;
+    npm.lockStale = true;
+    npm.detail = `${npm.prefix}: pnpm-lock.yaml no longer matches the stored lockfile ${lockSet.id}`;
   }
   const harnessNode = selectHarnessNode();
 
@@ -296,11 +318,13 @@ async function buildCheckReport(cwd, actionsTaken = []) {
     );
   }
   if (npm && !npm.ok) {
-    nextSteps.push(
-      npm.version && npm.version !== HARNESS_NPM_VERSION
-        ? `The configured npm pin is ${npm.version} (plugin pin is ${HARNESS_NPM_VERSION}). Rerun /dsh:setup.`
-        : `The configured npm install is not runnable (${npm.detail}). Rerun /dsh:setup.`
-    );
+    let step = `The configured npm install is not runnable (${npm.detail}). Rerun /dsh:setup.`;
+    if (npm.version && npm.version !== HARNESS_NPM_VERSION) {
+      step = `The configured npm pin is ${npm.version} (plugin pin is ${HARNESS_NPM_VERSION}). Rerun /dsh:setup.`;
+    } else if (npm.lockStale) {
+      step = `The dsh install does not match this plugin's stored lockfiles (${npm.detail}). Rerun /dsh:setup.`;
+    }
+    nextSteps.push(step);
   }
   if (harness && !harness.ok) {
     nextSteps.push(
@@ -317,7 +341,7 @@ async function buildCheckReport(cwd, actionsTaken = []) {
   }
   if (dshStatus.available && !profileStatus.ready) {
     nextSteps.push(
-      actualProfileIdentity !== expectedProfileIdentity
+      actualProfileIdentity !== expectedProfileIdentity || profileDrifted
         ? `Rerun /dsh:setup to refresh the cc profile plugins (${profileStatus.detail}).`
         : "Run /dsh:setup to create the multi-turn `cc` profile (one-shot review/delegate works without it)."
     );
@@ -429,8 +453,28 @@ function resolveSdkServerDir(checkoutRoot) {
   return dir;
 }
 
-function npmSdkProfileIdentity() {
-  return `npm:${HARNESS_NPM_VERSION}`;
+/**
+ * `npm:<pin>`, plus `+lock:<id>` for a profile installed from the stored
+ * lockfile or `+unlocked` after `/dsh:setup --unlocked`. A new lock set
+ * changes the identity, so every machine reinstalls the profile once.
+ */
+function npmSdkProfileIdentity(lock = null) {
+  if (lock === UNLOCKED) {
+    return `npm:${HARNESS_NPM_VERSION}+unlocked`;
+  }
+  return lock ? `npm:${HARNESS_NPM_VERSION}+lock:${lock.id}` : `npm:${HARNESS_NPM_VERSION}`;
+}
+
+/**
+ * The lock the cc profile follows: only behind the managed npm install
+ * (another dsh may not match the stored tree), UNLOCKED when that install
+ * was made unlocked, else the stored lock set or null where there is none.
+ */
+function profileLockSet(config, binarySource, lockSet) {
+  if (binarySource !== "npm-pin" || !lockSet) {
+    return null;
+  }
+  return config.npmLockId === UNLOCKED ? UNLOCKED : lockSet;
 }
 
 function harnessSdkProfileIdentity(checkoutRoot) {
@@ -442,11 +486,6 @@ function harnessSdkProfileIdentity(checkoutRoot) {
   }
 }
 
-/** Identity written to sdkProfileVersion after a successful plugin add. */
-function sdkProfileIdentityForSetup(checkoutRoot) {
-  return checkoutRoot ? harnessSdkProfileIdentity(checkoutRoot) : npmSdkProfileIdentity();
-}
-
 /**
  * Identity check expects, mirroring which SDK source handleSetup would pick
  * now. The checkout counts only while it is the dsh actually in use:
@@ -454,11 +493,11 @@ function sdkProfileIdentityForSetup(checkoutRoot) {
  * whatever the config still records, so keying on `dshInstall` alone would
  * demand a `harness:` identity that no rerun can ever produce.
  */
-function expectedSdkProfileIdentity(config, binarySource) {
+function expectedSdkProfileIdentity(config, binarySource, lockSet = readLockSet()) {
   if (binarySource === "harness" && config.harnessCheckout) {
     return harnessSdkProfileIdentity(config.harnessCheckout);
   }
-  return npmSdkProfileIdentity();
+  return npmSdkProfileIdentity(profileLockSet(config, binarySource, lockSet));
 }
 
 /**
@@ -470,15 +509,19 @@ function expectedSdkProfileIdentity(config, binarySource) {
  * reinstall, `wrapperOk` (the shim dsh resolution goes through) only takes a
  * rewrite.
  */
-function describeNpmInstall(config) {
+function describeNpmInstall(config, { lockId = null } = {}) {
   if (config.dshInstall !== "npm") {
     return null;
   }
   const prefix = config.npmPrefix ?? null;
   const version = config.npmVersion ?? null;
+  const installedLock = config.npmLockId ?? null;
   const binPath = prefix ? resolveNpmCliBin(prefix) : null;
   const binOk = Boolean(binPath) && fs.existsSync(binPath);
-  const cliOk = binOk && version === HARNESS_NPM_VERSION;
+  const versionOk = binOk && version === HARNESS_NPM_VERSION;
+  // lockId: the lock this install must come from (null: no requirement).
+  const lockOk = !lockId || installedLock === lockId;
+  const cliOk = versionOk && lockOk;
   const wrapper = config.dshBinary ?? null;
   const wrapperOk = Boolean(wrapper) && fs.existsSync(wrapper);
   let detail = `${prefix} (${HARNESS_CLI_PACKAGE}@${version})`;
@@ -486,12 +529,18 @@ function describeNpmInstall(config) {
     detail = `${HARNESS_CLI_PACKAGE} is recorded as an npm install with no prefix`;
   } else if (!binOk) {
     detail = `${prefix} is missing ${binPath}`;
-  } else if (!cliOk) {
+  } else if (!versionOk) {
     detail = `${prefix} (${HARNESS_CLI_PACKAGE}@${version ?? "unknown"}; plugin pin is ${HARNESS_NPM_VERSION})`;
+  } else if (!lockOk) {
+    detail = `${prefix} (${HARNESS_CLI_PACKAGE}@${version}) was installed ${
+      installedLock === UNLOCKED ? "unlocked" : installedLock ? `from lockfile ${installedLock}` : "without the stored lockfiles"
+    }; this plugin ships ${lockId === UNLOCKED ? "an unlocked install" : `lockfile ${lockId}`}`;
   } else if (!wrapperOk) {
     detail = `${prefix} (${HARNESS_CLI_PACKAGE}@${version}); the managed wrapper ${wrapper ?? "(unset)"} is missing`;
+  } else if (installedLock) {
+    detail = `${detail.slice(0, -1)}; ${installedLock === UNLOCKED ? "unlocked: installed without the stored lockfiles" : `lockfile ${installedLock}`})`;
   }
-  return { ok: cliOk && wrapperOk, cliOk, wrapperOk, prefix, version, detail };
+  return { ok: cliOk && wrapperOk, cliOk, wrapperOk, prefix, version, lockId: installedLock, lockStale: versionOk && !lockOk, detail };
 }
 
 /** True when persisted config is a source checkout, including pre-npm-pin installs. */
@@ -509,13 +558,14 @@ function requireHarnessNode() {
   return harnessNode;
 }
 
-function persistNpmCli(prefix, binPath, harnessNode, actionsTaken) {
+function persistNpmCli(prefix, binPath, harnessNode, actionsTaken, lockId = null) {
   const wrapper = writeDshWrapper(binPath, harnessNode.command);
   writePluginConfig({
     dshBinary: wrapper,
     dshInstall: "npm",
     npmPrefix: prefix,
     npmVersion: HARNESS_NPM_VERSION,
+    npmLockId: lockId,
     harnessCheckout: null,
     // Cleared until plugin add succeeds — a CLI pin refresh must re-add
     // even when the stored identity already names the current pin, and a
@@ -530,7 +580,7 @@ function persistNpmCli(prefix, binPath, harnessNode, actionsTaken) {
 async function handleSetup(argv) {
   const { options } = parseCommandInput(argv, {
     valueOptions: ["cwd", "harness", "mode"],
-    booleanOptions: ["json"]
+    booleanOptions: ["json", "unlocked"]
   });
   const cwd = resolveCommandCwd(options);
   const actionsTaken = [];
@@ -560,12 +610,16 @@ async function handleSetup(argv) {
   } else {
     const config = readPluginConfig();
     const dshAvailable = getDshAvailability(cwd).available;
+    // Windows installs from the stored lockfiles; --unlocked is the way out
+    // when that fails, and a plain rerun goes back to them.
+    const lockSet = readLockSet();
+    const wantLock = lockSet && options.unlocked ? UNLOCKED : (lockSet?.id ?? null);
     // A stale pin or a prefix that lost its bin.js both need the reinstall
     // even while some other dsh answers on PATH. Pre-npm configs only stored
     // dshBinary + harnessCheckout; a still-runnable wrapper must not keep the
     // machine on the old source install, and only an explicit --harness this
     // run retains a checkout.
-    const npmInstall = describeNpmInstall(config);
+    const npmInstall = describeNpmInstall(config, { lockId: wantLock });
     if (npmInstall?.cliOk && !npmInstall.wrapperOk) {
       // Only the shim is gone. Rewriting it converges without a reinstall —
       // and without a network — while the pinned package stays untouched, so
@@ -575,9 +629,15 @@ async function handleSetup(argv) {
       actionsTaken.push(`Rewrote the managed dsh wrapper at ${wrapper} (${HARNESS_CLI_PACKAGE}@${npmInstall.version} was intact).`);
     } else if (!dshAvailable || (npmInstall && !npmInstall.ok) || isLegacySourceInstall(config)) {
       const harnessNode = requireHarnessNode();
-      const prefix = resolveNpmInstallDir();
-      const binPath = installPinnedDshFromNpm(prefix, { actionsTaken });
-      persistNpmCli(prefix, binPath, harnessNode, actionsTaken);
+      const locked = wantLock && wantLock !== UNLOCKED;
+      const prefix = locked ? resolveLockedInstallDir(lockSet.id) : resolveNpmInstallDir();
+      const binPath = locked
+        ? installLockedDsh(prefix, lockSet, { actionsTaken })
+        : installPinnedDshFromNpm(prefix, { actionsTaken });
+      persistNpmCli(prefix, binPath, harnessNode, actionsTaken, wantLock);
+      if (config.dshInstall === "npm") {
+        removeOldInstall(config.npmPrefix, prefix, { actionsTaken });
+      }
     }
   }
 
@@ -594,25 +654,58 @@ async function handleSetup(argv) {
   //    (`npm:<pin>` or `harness:<realpath>`) written only after add
   //    succeeds, so pin bumps, npm↔harness switches, checkout A→B, and
   //    failed adds are retried even when dump-config already names the package.
+  //    On Windows, behind the managed npm install, the profile comes from
+  //    the stored lockfile instead (`+lock:<id>`): its package.json,
+  //    workspace and lockfile are written over the profile's and
+  //    `dsh plugin --profile cc install --frozen-lockfile` installs exactly
+  //    that tree. cc is this plugin's profile; plugins added to it by hand
+  //    are dropped.
   const probeBefore = probeProfile("cc", { mustContain: JSONRPC_PLUGIN, cwd });
-  const expectedIdentity = sdkProfileIdentityForSetup(checkoutRoot);
-  const profileIdentityStale = readPluginConfig().sdkProfileVersion !== expectedIdentity;
-  if (!probeBefore.ready || profileIdentityStale) {
-    const specs = checkoutRoot ? [resolveSdkServerDir(checkoutRoot)] : pinnedSdkServerInstallSpecs();
+  const setupConfig = readPluginConfig();
+  const binarySource = describeDshBinary().source;
+  const profileLock = checkoutRoot ? null : profileLockSet(setupConfig, binarySource, readLockSet());
+  const expectedIdentity = checkoutRoot
+    ? harnessSdkProfileIdentity(checkoutRoot)
+    : expectedSdkProfileIdentity(setupConfig, binarySource);
+  const profileIdentityStale = setupConfig.sdkProfileVersion !== expectedIdentity;
+  const profileDrift = Boolean(profileLock && profileLock !== UNLOCKED) && lockFileDrift(profileLock, "cc", ccProfileDir());
+  if (!probeBefore.ready || profileIdentityStale || profileDrift) {
     const pnpmStatus = binaryAvailable("pnpm", ["--version"], { cwd });
     if (!pnpmStatus.available) {
       throw new Error("Profile setup needs pnpm on PATH (dsh plugin forwards to pnpm). Install pnpm (`corepack enable`) and rerun /dsh:setup.");
     }
     const { runCommand } = await import("./lib/process.mjs");
-    const install = runCommand(binary, ["plugin", "--profile", "cc", "add", ...specs], { cwd });
-    if (install.status !== 0) {
-      throw new Error(`dsh plugin --profile cc add ${specs.join(" ")} failed:\n${(install.stderr || install.stdout).trim().slice(0, 800)}`);
+    let source;
+    if (profileLock && profileLock !== UNLOCKED) {
+      const dir = ccProfileDir();
+      if (!fs.existsSync(path.join(dir, "package.json"))) {
+        // Any plugin subcommand initializes a missing profile.
+        const init = runCommand(binary, ["plugin", "--profile", "cc", "list"], { cwd });
+        if (init.status !== 0) {
+          throw new Error(`dsh plugin --profile cc list (to create the profile) failed:\n${(init.stderr || init.stdout).trim().slice(0, 800)}`);
+        }
+      }
+      copyLockFiles(profileLock, "cc", dir);
+      const install = runCommand(binary, ["plugin", "--profile", "cc", "install", "--frozen-lockfile"], { cwd });
+      if (install.status !== 0) {
+        throw new Error(
+          `dsh plugin --profile cc install --frozen-lockfile failed:\n${(install.stderr || install.stdout).trim().slice(0, 800)}\n${lockFailureHint(profileLock, pnpmStatus.detail)}`
+        );
+      }
+      source = `the stored lockfile ${profileLock.id}`;
+    } else {
+      const specs = checkoutRoot ? [resolveSdkServerDir(checkoutRoot)] : pinnedSdkServerInstallSpecs();
+      const install = runCommand(binary, ["plugin", "--profile", "cc", "add", ...specs], { cwd });
+      if (install.status !== 0) {
+        throw new Error(`dsh plugin --profile cc add ${specs.join(" ")} failed:\n${(install.stderr || install.stdout).trim().slice(0, 800)}`);
+      }
+      source = specs.join(" ");
     }
     writePluginConfig({ sdkProfileVersion: expectedIdentity });
     actionsTaken.push(
       probeBefore.ready
-        ? `Refreshed ${JSONRPC_PLUGIN} in the cc profile from ${specs.join(" ")}.`
-        : `Installed ${JSONRPC_PLUGIN} into the cc profile from ${specs.join(" ")}.`
+        ? `Refreshed ${JSONRPC_PLUGIN} in the cc profile from ${source}.`
+        : `Installed ${JSONRPC_PLUGIN} into the cc profile from ${source}.`
     );
   }
 

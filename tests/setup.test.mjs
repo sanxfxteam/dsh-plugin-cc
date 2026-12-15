@@ -9,6 +9,7 @@ import { makeTempDir, WINDOWS, writeLauncher } from "./helpers.mjs";
 
 import {
   HARNESS_CLI_PACKAGE,
+  HARNESS_LIBRARY_PINS,
   HARNESS_NPM_VERSION,
   HARNESS_SDK_JSONRPC_PACKAGE,
   pinnedSdkServerInstallSpecs,
@@ -17,6 +18,7 @@ import {
   selectHarnessNode
 } from "../plugins/dsh/scripts/lib/dsh.mjs";
 import { withEnv } from "./helpers.mjs";
+import { LOCK_DIR_ENV, readLockSet } from "../plugins/dsh/scripts/lib/locks.mjs";
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE = path.join(TESTS_DIR, "..", "plugins/dsh/scripts/dsh-bridge.mjs");
@@ -185,6 +187,8 @@ function makeSetupEnv() {
     DEEPSEEK_API_KEY: "test-key",
     DSH_BINARY: "",
     FAKE_DSH_BIN_TEMPLATE: templatePath,
+    // No stored lockfiles unless a test brings its own (writeFakeLockSet).
+    DSH_CC_LOCK_DIR: makeTempDir("no-lock-"),
     PATH: `${fakeBinDir}${path.delimiter}${process.env.PATH}`
   };
   return { dataDir, dshHome, fakeBinDir, templatePath, env };
@@ -811,4 +815,237 @@ test("setup rewrites a deleted wrapper without reinstalling the intact pin", (t)
   assert.equal(report.dsh.source, "npm-pin");
   assert.equal(report.ready, true);
   assert.deepEqual(report.nextSteps, []);
+});
+
+// ─── stored lockfiles (Windows install) ──────────────────────────────────────
+
+/** A lock set whose content (and so id) depends on `tag`. */
+function writeFakeLockSet(dir, tag = "a") {
+  for (const kind of ["cli", "cc"]) {
+    const kindDir = path.join(dir, kind);
+    fs.mkdirSync(kindDir, { recursive: true });
+    fs.writeFileSync(path.join(kindDir, "package.json"), `${JSON.stringify({ name: `fake-${kind}`, private: true })}\n`);
+    fs.writeFileSync(path.join(kindDir, "pnpm-workspace.yaml"), "packages:\n  - .\n");
+    fs.writeFileSync(path.join(kindDir, "pnpm-lock.yaml"), `lockfileVersion: '9.0'\n# ${kind} ${tag}\n`);
+  }
+  fs.writeFileSync(path.join(dir, "lock.json"), `${JSON.stringify({ dsh: HARNESS_NPM_VERSION, pnpm: "12.29.0" })}\n`);
+  return readLockSet({ [LOCK_DIR_ENV]: dir }).id;
+}
+
+/**
+ * pnpm for the locked path: `install --frozen-lockfile` (fails with
+ * FAKE_PNPM_FAIL) and `add` (the unlocked Windows path), each building a
+ * runnable dsh in the cwd. Calls are logged to pnpm.log next to it.
+ */
+function writeFakeLockedPnpm(binDir) {
+  const script = path.join(binDir, "fake-locked-pnpm.mjs");
+  fs.writeFileSync(
+    script,
+    `import fs from "node:fs";
+import path from "node:path";
+const args = process.argv.slice(2);
+if (args.includes("--version")) { console.log("12.0.0-fake"); process.exit(0); }
+fs.appendFileSync(path.join(${JSON.stringify(binDir)}, "pnpm.log"), JSON.stringify(args) + "\\n");
+if (!fs.existsSync("package.json")) { console.error("no package.json in " + process.cwd()); process.exit(1); }
+const frozen = args[0] === "install" && args.includes("--frozen-lockfile");
+if (frozen && process.env.FAKE_PNPM_FAIL) { console.error("ERR_PNPM_FAKE"); process.exit(1); }
+if (!frozen && args[0] !== "add") { console.error("unexpected pnpm call"); process.exit(1); }
+const dir = "node_modules/@deepseek-ai/dsh";
+fs.mkdirSync(dir + "/lib", { recursive: true });
+fs.copyFileSync(process.env.FAKE_DSH_BIN_TEMPLATE, dir + "/lib/bin.js");
+fs.writeFileSync(dir + "/package.json", JSON.stringify({ name: "@deepseek-ai/dsh", version: "${HARNESS_NPM_VERSION}", type: "module" }));
+`
+  );
+  writeLauncher(binDir, "pnpm", script);
+}
+
+function pnpmCalls(fakeBinDir) {
+  const file = path.join(fakeBinDir, "pnpm.log");
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+}
+
+function pluginCalls(dshHome) {
+  const file = path.join(dshHome, "plugin-add.log");
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+}
+
+function makeLockedSetupEnv(tag = "a") {
+  const setup = makeSetupEnv();
+  const lockDir = makeTempDir("lock-");
+  const lockId = writeFakeLockSet(lockDir, tag);
+  writeFakeLockedPnpm(setup.fakeBinDir);
+  setup.env.DSH_CC_LOCK_DIR = lockDir;
+  return { ...setup, lockDir, lockId };
+}
+
+const FROZEN_PROFILE_INSTALL = ["plugin", "--profile", "cc", "install", "--frozen-lockfile"];
+
+test("the shipped lock set matches the pins in lib/dsh.mjs", () => {
+  const root = path.join(TESTS_DIR, "..", "plugins", "dsh", "scripts", "lock");
+  const lockSet = readLockSet({ [LOCK_DIR_ENV]: root });
+  assert.ok(lockSet, "plugins/dsh/scripts/lock is incomplete; run scripts/refresh-locks.mjs");
+  assert.equal(lockSet.meta.dsh, HARNESS_NPM_VERSION, "lock.json is for another dsh pin; run scripts/refresh-locks.mjs");
+  const read = (kind, name) => fs.readFileSync(path.join(root, kind, name), "utf8");
+  assert.deepEqual(JSON.parse(read("cli", "package.json")).dependencies, { [HARNESS_CLI_PACKAGE]: HARNESS_NPM_VERSION });
+  const ccDeps = JSON.parse(read("cc", "package.json")).dependencies;
+  for (const spec of pinnedSdkServerInstallSpecs()) {
+    const at = spec.lastIndexOf("@");
+    const name = spec.slice(0, at);
+    const want = name in HARNESS_LIBRARY_PINS ? HARNESS_LIBRARY_PINS[name] : spec.slice(at + 1);
+    assert.equal(ccDeps[name], want, `cc lock: ${name}`);
+  }
+  for (const kind of ["cli", "cc"]) {
+    for (const [name, version] of Object.entries(HARNESS_LIBRARY_PINS)) {
+      assert.ok(read(kind, "pnpm-workspace.yaml").includes(`'${name}': ${version}`), `${kind} override ${name}@${version}`);
+      assert.ok(read(kind, "pnpm-lock.yaml").includes(`'${name}': ${version}`), `${kind} lockfile override ${name}@${version}`);
+    }
+  }
+});
+
+test("locked setup installs the CLI and the cc profile from the stored lockfiles", (t) => {
+  if (!HARNESS_NODE_OK) {
+    t.skip("needs Node >= 22.19 to run the harness");
+    return;
+  }
+  const { dataDir, dshHome, fakeBinDir, lockDir, lockId, env } = makeLockedSetupEnv();
+  const workspace = makeTempDir("ws-locked-");
+
+  const result = runBridge(["setup", "--json", "--cwd", workspace], env, workspace);
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ready, true, JSON.stringify(report.nextSteps));
+  assert.equal(report.multiTurnReady, true, report.profile.detail);
+  assert.match(report.npm.detail, new RegExp(`lockfile ${lockId}`));
+
+  const prefix = path.join(dataDir, `npm-${lockId}`);
+  assert.deepEqual(pnpmCalls(fakeBinDir), [["install", "--frozen-lockfile"]]);
+  assert.equal(fs.readFileSync(path.join(prefix, "pnpm-lock.yaml"), "utf8"), fs.readFileSync(path.join(lockDir, "cli", "pnpm-lock.yaml"), "utf8"));
+  const config = JSON.parse(fs.readFileSync(path.join(dataDir, "config.json"), "utf8"));
+  assert.equal(config.npmPrefix, prefix);
+  assert.equal(config.npmLockId, lockId);
+  assert.equal(config.sdkProfileVersion, `${NPM_PROFILE_IDENTITY}+lock:${lockId}`);
+
+  const calls = pluginCalls(dshHome);
+  assert.deepEqual(calls.at(-1), FROZEN_PROFILE_INSTALL);
+  assert.ok(!calls.some((argv) => argv[3] === "add"), "the locked profile is never resolved with add");
+  for (const name of ["package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml"]) {
+    assert.equal(
+      fs.readFileSync(path.join(dshHome, "profiles", "cc", name), "utf8"),
+      fs.readFileSync(path.join(lockDir, "cc", name), "utf8"),
+      `cc ${name}`
+    );
+  }
+  assert.match(fs.readFileSync(path.join(dshHome, "profiles", "cc", "cordis.patch.yml"), "utf8"), /managed by dsh-plugin-cc/);
+
+  const rerun = runBridge(["setup", "--json", "--cwd", workspace], env, workspace);
+  assert.equal(rerun.status, 0, rerun.stderr);
+  assert.equal(pnpmCalls(fakeBinDir).length, 1, "a current install is not reinstalled");
+  assert.equal(pluginCalls(dshHome).length, calls.length, "a current profile is not reinstalled");
+});
+
+test("a new lock set reinstalls once into its own folder and removes the old one", (t) => {
+  if (!HARNESS_NODE_OK) {
+    t.skip("needs Node >= 22.19 to run the harness");
+    return;
+  }
+  const { dataDir, dshHome, lockDir, lockId, env } = makeLockedSetupEnv("a");
+  const workspace = makeTempDir("ws-lock-bump-");
+  assert.equal(runBridge(["setup", "--cwd", workspace], env, workspace).status, 0);
+
+  const nextId = writeFakeLockSet(lockDir, "b");
+  assert.notEqual(nextId, lockId);
+  const stale = JSON.parse(runBridge(["check", "--json", "--cwd", workspace], env, workspace).stdout);
+  assert.equal(stale.ready, false);
+  assert.equal(stale.npm.ok, false);
+  assert.ok(stale.nextSteps.some((step) => step.includes("stored lockfiles") && step.includes(`lockfile ${nextId}`)), JSON.stringify(stale.nextSteps));
+
+  const bump = runBridge(["setup", "--json", "--cwd", workspace], env, workspace);
+  assert.equal(bump.status, 0, bump.stderr);
+  const report = JSON.parse(bump.stdout);
+  assert.equal(report.ready, true);
+  assert.equal(report.multiTurnReady, true, report.profile.detail);
+  assert.ok(report.actionsTaken.some((line) => line.startsWith("Removed the previous install")));
+  assert.ok(!fs.existsSync(path.join(dataDir, `npm-${lockId}`)));
+  assert.ok(fs.existsSync(path.join(dataDir, `npm-${nextId}`)));
+  const config = JSON.parse(fs.readFileSync(path.join(dataDir, "config.json"), "utf8"));
+  assert.equal(config.sdkProfileVersion, `${NPM_PROFILE_IDENTITY}+lock:${nextId}`);
+  assert.match(fs.readFileSync(path.join(dshHome, "profiles", "cc", "pnpm-lock.yaml"), "utf8"), /# cc b/);
+});
+
+test("a failed frozen install keeps the working install and names --unlocked", (t) => {
+  if (!HARNESS_NODE_OK) {
+    t.skip("needs Node >= 22.19 to run the harness");
+    return;
+  }
+  const { dataDir, lockDir, lockId, env } = makeLockedSetupEnv("a");
+  const workspace = makeTempDir("ws-lock-fail-");
+  assert.equal(runBridge(["setup", "--cwd", workspace], env, workspace).status, 0);
+  const before = fs.readFileSync(path.join(dataDir, "config.json"), "utf8");
+
+  const nextId = writeFakeLockSet(lockDir, "b");
+  const failed = runBridge(["setup", "--cwd", workspace], { ...env, FAKE_PNPM_FAIL: "1" }, workspace);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /--frozen-lockfile/);
+  assert.match(failed.stderr, /pnpm 12\.0\.0-fake/);
+  assert.match(failed.stderr, /made with pnpm 12\.29\.0/);
+  assert.match(failed.stderr, /\/dsh:setup --unlocked/);
+  assert.equal(fs.readFileSync(path.join(dataDir, "config.json"), "utf8"), before, "the config still points at the working install");
+  assert.ok(fs.existsSync(resolveNpmCliBin(path.join(dataDir, `npm-${lockId}`))));
+  assert.ok(!fs.existsSync(path.join(dataDir, `npm-${nextId}`)), "the failed folder is removed");
+});
+
+test("--unlocked installs without the lockfiles, check accepts it, a plain setup goes back", (t) => {
+  if (!HARNESS_NODE_OK) {
+    t.skip("needs Node >= 22.19 to run the harness");
+    return;
+  }
+  const { dataDir, dshHome, lockId, env } = makeLockedSetupEnv();
+  const workspace = makeTempDir("ws-unlocked-");
+
+  const unlocked = runBridge(["setup", "--unlocked", "--json", "--cwd", workspace], env, workspace);
+  assert.equal(unlocked.status, 0, unlocked.stderr);
+  const config = JSON.parse(fs.readFileSync(path.join(dataDir, "config.json"), "utf8"));
+  assert.equal(config.npmLockId, "unlocked");
+  assert.equal(config.npmPrefix, path.join(dataDir, "npm"));
+  assert.equal(config.sdkProfileVersion, `${NPM_PROFILE_IDENTITY}+unlocked`);
+  assert.deepEqual(pluginCalls(dshHome).at(-1), ["plugin", "--profile", "cc", "add", ...pinnedSdkServerInstallSpecs()]);
+
+  const check = JSON.parse(runBridge(["check", "--json", "--cwd", workspace], env, workspace).stdout);
+  assert.equal(check.ready, true, JSON.stringify(check.nextSteps));
+  assert.equal(check.multiTurnReady, true, check.profile.detail);
+  assert.match(check.npm.detail, /unlocked/);
+
+  const back = runBridge(["setup", "--json", "--cwd", workspace], env, workspace);
+  assert.equal(back.status, 0, back.stderr);
+  const after = JSON.parse(fs.readFileSync(path.join(dataDir, "config.json"), "utf8"));
+  assert.equal(after.npmLockId, lockId);
+  assert.equal(after.npmPrefix, path.join(dataDir, `npm-${lockId}`));
+  assert.equal(after.sdkProfileVersion, `${NPM_PROFILE_IDENTITY}+lock:${lockId}`);
+  assert.ok(!fs.existsSync(path.join(dataDir, "npm")), "the unlocked folder is removed");
+  assert.deepEqual(pluginCalls(dshHome).at(-1), FROZEN_PROFILE_INSTALL);
+});
+
+test("check flags a cc profile whose lockfile changed by hand, and setup restores it", (t) => {
+  if (!HARNESS_NODE_OK) {
+    t.skip("needs Node >= 22.19 to run the harness");
+    return;
+  }
+  const { dshHome, env } = makeLockedSetupEnv();
+  const workspace = makeTempDir("ws-drift-");
+  assert.equal(runBridge(["setup", "--cwd", workspace], env, workspace).status, 0);
+  const calls = pluginCalls(dshHome).length;
+
+  const lockFile = path.join(dshHome, "profiles", "cc", "pnpm-lock.yaml");
+  fs.appendFileSync(lockFile, "# a plugin added by hand\n");
+  const check = JSON.parse(runBridge(["check", "--json", "--cwd", workspace], env, workspace).stdout);
+  assert.equal(check.ready, true, "one-shot runs do not use the cc profile");
+  assert.equal(check.multiTurnReady, false);
+  assert.match(check.profile.detail, /no longer matches the stored lockfile/);
+  assert.ok(check.nextSteps.some((step) => step.startsWith("Rerun /dsh:setup to refresh the cc profile")));
+
+  const repair = runBridge(["setup", "--json", "--cwd", workspace], env, workspace);
+  assert.equal(repair.status, 0, repair.stderr);
+  assert.equal(JSON.parse(repair.stdout).multiTurnReady, true);
+  assert.equal(pluginCalls(dshHome).length, calls + 1);
+  assert.doesNotMatch(fs.readFileSync(lockFile, "utf8"), /by hand/);
 });

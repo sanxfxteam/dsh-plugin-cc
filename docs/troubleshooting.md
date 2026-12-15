@@ -14,7 +14,9 @@ Start with `/dsh:check`. It is read-only and reports the exact missing prerequis
 - **`npm` missing:** install Node (npm ships with it), then rerun setup.
 - **`pnpm` missing:** enable Corepack with `corepack enable`, or install a compatible `pnpm`, then rerun setup. Profile plugin installation always needs pnpm.
 - **Native addon failure (`sharp`, `node-pty`):** clear the npm cache for the plugin data prefix and rerun `/dsh:setup`, or use a built checkout via `--harness`.
-- **Windows:** setup installs the CLI with pnpm instead of npm. See [windows.md](windows.md).
+- **Windows:** setup installs the CLI with pnpm instead of npm, from the lockfiles stored in the plugin. See [windows.md](windows.md).
+- **Windows, `pnpm install --frozen-lockfile` failed:** the error names your pnpm version and the one the lockfiles were made with; update pnpm and rerun `/dsh:setup`. The install that worked before is kept. To install anyway, `/dsh:setup --unlocked` resolves the versions now (untested); a later plain `/dsh:setup` returns to the lockfiles. See [windows.md](windows.md#stored-lockfiles).
+- **Windows, `/dsh:check` says the install or the `cc` profile does not match the stored lockfiles:** the plugin was updated with new lockfiles, or a plugin was added to the `cc` profile by hand. Rerun `/dsh:setup`.
 - **Do not use `npx` as the long-lived binary** and do not follow npm dist-tags (`latest` of the SDK server is not the CLI's `latest`).
 
 ## Credentials are not ready

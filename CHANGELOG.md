@@ -8,6 +8,19 @@ since the last bump indistinguishable to a user reading `/plugin` or filing a bu
 `tests/version.test.mjs` and the `version` CI job enforce it; there is no
 `Unreleased` section to accumulate in.
 
+## 2.2.0 (2026-12-15)
+
+### Added
+
+- `/dsh:setup` on Windows installs the CLI and the `cc` profile from lockfiles stored in the plugin (`scripts/lock/`) with `pnpm install --frozen-lockfile`, so a new release of one of dsh's ~500 dependencies no longer changes, or breaks, what a fresh install gets. The CLI goes into its own folder per lock set; the previous one is removed once the new one works. Existing installs are replaced once on the next `/dsh:setup`. Details: [docs/windows.md](docs/windows.md#stored-lockfiles).
+- `/dsh:setup --unlocked` installs without the stored lockfiles, for when the frozen install fails. The error names both pnpm versions.
+- `/dsh:check` reports an install from another lock set, or a `cc` profile whose lockfile changed, as not ready.
+- `scripts/refresh-locks.mjs` regenerates the lockfiles, resolving only versions published at least a day earlier.
+
+### Fixed
+
+- The `cc` profile on Windows took the newest cosmokit and schemastery (1.10.1 and 3.20.1, 2026-12-15) while the CLI held them at the versions dsh was released with. It now gets the same versions as the CLI.
+
 ## 2.1.0 (2026-12-14)
 
 Windows support, checked on Windows 11 against `@deepseek-ai/dsh@0.1.1-rc.2`. What works and what the sandbox does not stop there: [docs/windows.md](docs/windows.md).
