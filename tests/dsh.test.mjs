@@ -533,8 +533,9 @@ test("the unattended overlay pairs approval never with a mode-matching preset", 
   const disabled = (mode, platform) =>
     [...buildUnattendedOverlayYaml(mode, { platform }).matchAll(/- id: (\S+)\n  disabled: true/g)].map((match) => match[1]);
   assert.deepEqual(disabled("read-only", "win32"), ["tool-pwsh", "tool-workflow"]);
-  assert.deepEqual(disabled("workspace-write", "win32"), []);
   assert.deepEqual(disabled("read-only", "linux"), []);
+  // This copy's write runs have no shell on any platform (write-mode.test.mjs).
+  assert.deepEqual(disabled("workspace-write", "win32"), ["tool-bash", "tool-pwsh", "tool-workflow"]);
 
   const dir = makeTempDir();
   const file = writeUnattendedOverlay(dir, "read-only");

@@ -108,6 +108,7 @@ import {
   SESSION_ID_ENV
 } from "./lib/tracked-jobs.mjs";
 import { resolveJobKindLabel } from "./lib/job-control.mjs";
+import { assertWriteRunAllowed } from "./lib/write-guard.mjs";
 import {
   renderCancelReport,
   renderCheckReport,
@@ -904,6 +905,14 @@ async function executeTaskRun(request) {
 
   const write = Boolean(request.write);
   const permissionMode = write ? "workspace-write" : "read-only";
+  if (write) {
+    // Again at execution time: a queued job file may come from an older version.
+    assertWriteRunAllowed({
+      workspaceRoot,
+      stateDir: resolveStateDir(workspaceRoot),
+      broker: request.useBroker ? (request.resumeSessionId ? "--resume" : "--session") : null
+    });
+  }
   // Queued job files from pre-mode plugin versions carry no mode; resolve
   // the machine default at execution time, same as the handler would have.
   const mode = normalizeMode(request.mode) ?? resolveMode({});
@@ -911,6 +920,13 @@ async function executeTaskRun(request) {
   // Broker path: --session (fresh resumable) or --resume (continue).
   if (request.useBroker) {
     const resuming = Boolean(request.resumeSessionId);
+    // A broker started with write access by an older version still has its shell.
+    const liveBroker = await getBrokerStatus(workspaceRoot);
+    if (liveBroker?.permissionMode && liveBroker.permissionMode !== "read-only") {
+      throw new Error(
+        `The DSH broker for this repository was started with ${liveBroker.permissionMode} (a shell write mode this version no longer runs). Stop it with /dsh:stop --broker, then start again.`
+      );
+    }
     // The session id is normally minted by the command handler and stored on
     // the job record before this runs; minting here is the fallback for
     // queued job files written by older plugin versions.
@@ -1151,21 +1167,14 @@ async function handleReviewCommand(argv, config) {
 }
 
 /**
- * Gate every --write before a job exists. DSH_CC_NO_WRITE lets a project turn
- * write runs off (from its .claude/settings.json `env`); see docs/windows.md
- * for what dsh's Windows sandbox does not stop.
+ * Gate every --write before a job exists. In this copy a write run edits files
+ * with dsh's file tools only, no shell (lib/dsh.mjs). DSH_CC_NO_WRITE turns
+ * write runs off (from a project's .claude/settings.json `env`); write runs
+ * are one-shot only; see lib/write-guard.mjs and docs/windows.md.
  */
-function assertWriteAllowed() {
-  if (/^(1|true|yes)$/i.test(String(process.env.DSH_CC_NO_WRITE ?? "").trim())) {
-    throw new Error(
-      "--write is turned off here: DSH_CC_NO_WRITE is set (usually by this project's .claude/settings.json). Run without --write, or use a clone where write runs are allowed."
-    );
-  }
-  if (process.platform === "win32") {
-    process.stderr.write(
-      "Warning: on Windows, a --write run cannot change files outside this repository, but its commands can delete them.\n"
-    );
-  }
+function assertWriteAllowed(cwd, { broker = null } = {}) {
+  const workspaceRoot = resolveWorkspaceRoot(cwd);
+  assertWriteRunAllowed({ workspaceRoot, stateDir: resolveStateDir(workspaceRoot), broker });
 }
 
 async function handleRun(argv) {
@@ -1209,7 +1218,7 @@ async function handleRun(argv) {
   }
 
   if (options.write) {
-    assertWriteAllowed();
+    assertWriteAllowed(cwd, { broker: resume ? "--resume" : session ? "--session" : null });
   }
 
   let resumeSessionId = null;
@@ -1301,10 +1310,10 @@ async function handleRunResumeCandidate(argv) {
 
 async function handleImport(argv) {
   const { options } = parseCommandInput(argv, { valueOptions: ["cwd", "source"], booleanOptions: ["json", "write"] });
-  if (options.write) {
-    assertWriteAllowed();
-  }
   const cwd = resolveCommandCwd(options);
+  if (options.write) {
+    assertWriteAllowed(cwd, { broker: "import" });
+  }
   const workspaceRoot = resolveWorkspaceRoot(cwd);
   ensureDshAvailable(cwd);
 

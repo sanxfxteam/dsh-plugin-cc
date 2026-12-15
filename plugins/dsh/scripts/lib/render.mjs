@@ -151,7 +151,8 @@ export function renderTaskResult({ rawOutput, failureMessage }, { title, jobId, 
   if (agentMode) {
     footer.push(`agent mode: ${agentMode}`);
   }
-  footer.push(write ? "sandbox: workspace-write" : "sandbox: read-only");
+  // This copy's write runs have no shell (lib/dsh.mjs runsWithoutShell).
+  footer.push(write ? "sandbox: workspace-write (no shell)" : "sandbox: read-only");
   lines.push("", `— ${footer.join(" · ")}`);
   return `${lines.join("\n")}\n`;
 }
