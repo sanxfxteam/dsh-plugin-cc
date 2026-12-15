@@ -78,7 +78,8 @@ Layout: `.claude-plugin/marketplace.json` · `plugins/dsh/commands/*.md` · `plu
 - Stop = kill. The SDK wire has no per-turn cancel; stopping a mid-turn broker run discards in-memory sessions.
 - `/dsh:import` is a compressed text digest, not native history replay. Non-text Claude blocks (including images) are dropped.
 - Visual understanding stays with Claude. Slash `$ARGUMENTS` is text; this plugin never forwards pasted images to DSH. `--model deepseek-v4-flash-vision-exp` only changes the model id. There is no `--image` flag. Native DSH vision belongs in `dsh web` / TUI. In `standard`, DSH may `read_image` a repo file — that is not a product path for Claude chat images.
-- Windows: read-only runs have no shell, and a `--write` run's commands can delete files outside the repository. Read [docs/windows.md](docs/windows.md) before using `--write`.
+- `--write` is file edits only, with no shell, on every platform: dsh edits files inside the repository and Claude runs builds, tests and git. Write runs are one-shot. This differs from upstream on purpose; see [docs/windows.md](docs/windows.md#write-runs-have-no-shell). On Windows read-only runs have no shell either.
+- dsh cannot ask the user questions through the bridge. Prompts end with an instruction to stop and list questions instead; Claude asks the user and sends the answers back.
 
 ## Community and support
 

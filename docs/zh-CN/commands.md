@@ -55,7 +55,7 @@ JSON payload 携带 `agentMode`（broker 承载的运行上报 broker 实际组�
 | 参数 | 含义 |
 |---|---|
 | 自由文本 / `--prompt-file <path>` / stdin | 任务内容 |
-| `--write` | 使用 `workspace-write` 沙箱；默认只读。在 Windows 上，其命令仍可删除仓库之外的文件，详见 [windows.md](../windows.md)（英文）。`DSH_CC_NO_WRITE` 为 `1`/`true`/`yes` 时拒绝（项目可在 `.claude/settings.json` 的 `env` 中设置；`import --write` 同样被拒绝） |
+| `--write` | 只编辑文件：`workspace-write` 沙箱，在所有平台上都没有 shell、PowerShell、workflow 或 Code Mode 工具（与上游有意不同，详见 [windows.md](../windows.md)，英文）。只能一次性执行：与 `--session`、`--resume`、`import` 同用时被拒绝。修改了 `.git/hooks`、`.git/config` 或 `.claude/` 的运行会失败。`DSH_CC_NO_WRITE` 为 `1`/`true`/`yes` 时拒绝（项目可在 `.claude/settings.json` 的 `env` 中设置；`import --write` 同样被拒绝） |
 | `--session` | 通过 broker 执行并记录可恢复 session ID |
 | `--resume`、`--resume-last` | 恢复最近的 dsh 会话；会校验当前 broker runtime generation，broker 已停止或重启时明确报错，不会静默创建新会话 |
 | `--fresh` | 强制走一次性运行路径 |

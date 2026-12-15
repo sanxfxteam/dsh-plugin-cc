@@ -34,8 +34,10 @@ and maintainer availability; status updates stay in the private advisory.
   plugin never uses `danger-full-access`. The unattended overlay disables
   dsh's interactive approvals, so the sandbox mode is the real boundary.
   On Windows that sandbox does not stop a command from deleting files, so
-  read-only runs get no shell there, and `--write` runs can delete files
-  outside the repository ([docs/windows.md](docs/windows.md)).
+  read-only runs get no shell there, and in this copy `--write` runs get no
+  shell on any platform: dsh edits files inside the workspace with its file
+  tools only. A write run that changes `.git/hooks`, `.git/config` or
+  `.claude/` fails ([docs/windows.md](docs/windows.md)).
 - **Detached processes.** Background runs and the per-workspace broker are
   detached processes that outlive the Claude session. `/dsh:runs --all`,
   `/dsh:stop`, and `/dsh:stop --broker` enumerate and terminate them; the

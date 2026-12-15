@@ -8,6 +8,23 @@ since the last bump indistinguishable to a user reading `/plugin` or filing a bu
 `tests/version.test.mjs` and the `version` CI job enforce it; there is no
 `Unreleased` section to accumulate in.
 
+## 2.3.0 (2026-12-15)
+
+`--write` is file edits only, with no shell, on every platform. This copy differs from upstream on purpose: on Windows dsh's shell sandbox lets a command delete any file in the user's home folder and puts a permission entry on the whole repository. Details: [docs/windows.md](docs/windows.md#write-runs-have-no-shell).
+
+### Changed
+
+- A `--write` run has no `tool-bash`, `tool-pwsh` or `tool-workflow`, and its tool registry is pinned to `mode: native` (no Code Mode `run_code`). dsh creates and edits files inside the workspace with its file tools; the calling Claude runs builds, tests and git. The footer says `workspace-write (no shell)`. In `minimal` and `anchored-standard`, a write run starts with `glob`, `grep`, `read`, `edit` and `write`.
+- Write runs are on by default; `DSH_CC_NO_WRITE=1` still refuses them. The Windows warning is gone with the shell.
+- The `/dsh:run` and `/dsh:delegate` commands, the `dsh-delegate` agent and the runtime skill end every prompt sent to dsh with an instruction to stop and list questions (2-4 options, recommended first) instead of guessing. dsh's `ask_user_question` tool cannot reach the user through the bridge, so Claude asks the user and sends the answers back (`--resume` after a read-only session run, a new run after a write run).
+
+### Added
+
+- Write runs are one-shot: `--write` with `--session`, `--resume` or `import` is refused, and a session run is refused while a broker started with write access is live.
+- A write run is refused when the bridge state folder is in the temp folder or the workspace, both of which dsh's file tools may write.
+- A write run that changes `.git/hooks`, `.git/config`, a worktree's `.git` file or `.claude/` fails and names the files (`protectedChanges` in `--json`).
+- `scripts/probe-write-mode.ps1`: one real write run in a throwaway repository, checked with `icacls` and a victim folder, prints GO or NO-GO.
+
 ## 2.2.0 (2026-12-15)
 
 ### Added

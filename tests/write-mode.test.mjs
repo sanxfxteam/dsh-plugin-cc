@@ -234,3 +234,14 @@ test("write-guard helpers: containment, snapshots and diffs", () => {
   );
   assert.doesNotThrow(() => assertWriteRunAllowed({ workspaceRoot: root, stateDir: makeTempDir("s-"), env: {}, tmpDir: makeTempDir("t-") }));
 });
+
+test("the docs that shape dsh prompts say --write has no shell and ask for questions, not guesses", () => {
+  const ask = "If details are missing, stop and list your questions, each with 2-4 options and the recommended one first marked (Recommended); do not guess.";
+  const plugin = path.join(HERE, "..", "plugins", "dsh");
+  for (const relative of ["commands/run.md", "commands/delegate.md", "agents/dsh-delegate.md", "skills/dsh-delegate-runtime/SKILL.md"]) {
+    const text = fs.readFileSync(path.join(plugin, relative), "utf8");
+    assert.ok(text.includes(ask), `${relative} carries the questions rule`);
+    assert.match(text, /no shell/i, `${relative} says --write has no shell`);
+    assert.doesNotMatch(text, /commands can delete/i, relative);
+  }
+});

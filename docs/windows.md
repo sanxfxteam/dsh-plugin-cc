@@ -26,17 +26,25 @@ dsh runs shell commands under a write-restricted Windows token. That token block
 | Run | What the model gets | What can happen to your files |
 |---|---|---|
 | read-only: `review`, `critique`, `run` without `--write` | file reading and search. The PowerShell and workflow tools are off, because both run code the model wrote | nothing is written or deleted |
-| `--write`: `run --write`, `import --write`, `delegate` | everything, including PowerShell | a command cannot change files outside the repository, but it can delete them. The bridge prints a warning |
+| `--write`: `run --write`, `delegate` | file reading, search, `edit` and `write`. No PowerShell, workflow or Code Mode tool | files inside the repository are created and changed; nothing outside it, except the temp folder, which dsh's file tools also allow |
 
-A team can turn write runs off for a repository: set `"DSH_CC_NO_WRITE": "1"` in the `env` of its `.claude/settings.json`, and every `--write` (including `/dsh:delegate`'s) is refused before anything starts.
+### Write runs have no shell
+
+In this copy `--write` is file edits only, on every platform, and differs from upstream on purpose (upstream's `--write` includes the shell). The unattended overlay of a write run disables `tool-bash`, `tool-pwsh` and `tool-workflow` and sets the tool registry to `mode: native`, so Code Mode's `run_code` never mounts. dsh's file tools check that each path resolves inside the workspace (or the temp folder) before writing; without a shell nothing can delete files elsewhere, and dsh never puts its permission entry on the repository. The calling Claude runs builds, tests and git afterwards, and reviews the diff.
+
+- Write runs are on by default. A team can turn them off for a repository: set `"DSH_CC_NO_WRITE": "1"` in the `env` of its `.claude/settings.json`, and every `--write` (including `/dsh:delegate`'s) is refused before anything starts.
+- One-shot only: `--write` with `--session`, `--resume` or `import` is refused, because a dsh session keeps the permissions it started with. A session run is also refused while a broker started with write access by an older version is live (`/dsh:stop --broker`).
+- Refused when the bridge state folder (`$CLAUDE_PLUGIN_DATA/state`, or the temp-folder fallback) is in the temp folder or the workspace: dsh's file tools may write both, and the run's overlays live there.
+- After the run the bridge compares `.git/hooks`, `.git/config`, a worktree's `.git` file and `.claude/` with what they were before; any change fails the run and names the files.
+- To check a machine: `scripts/probe-write-mode.ps1` runs one write run in a throwaway repository and reports GO or NO-GO (see the script header).
 
 A read-only run therefore cannot run `git log` or a test suite on Windows. `review` and `critique` are not affected: the bridge collects the diff itself.
 
-In a read-only run, `minimal` keeps `glob`, `grep` and `read` instead of a shell and `str_replace_editor`, and `anchored-standard` starts with those three.
+In a read-only run, `minimal` keeps `glob`, `grep` and `read` instead of a shell and `str_replace_editor`, and `anchored-standard` starts with those three. A write run (any platform) adds `edit` and `write`.
 
 dsh documents two more gaps: folders writable by Everyone and FAT-formatted drives are not protected at all.
 
-`--write` also adds a permission entry to every file in the repository, and dsh leaves it there. Expect the first `--write` run in a very large repository to be slow, or run it in a smaller clone.
+dsh's shell sandbox adds a permission entry to every file in the repository, and leaves it there. Write runs in this copy have no shell, so they do not; the probe script checks it with `icacls`.
 
 ## How it differs inside
 

@@ -35,8 +35,8 @@ In a scratch git repo with the plugin installed:
 3. `/dsh:critique` → parsed findings render (or a graceful "unstructured output" fallback).
 4. `/dsh:run --background "summarize this repo"` → run id immediately; `/dsh:runs` shows running → completed; `/dsh:show` replays the result.
 5. `/dsh:setup` → cc profile composes; rerun is a no-op.
-6. `/dsh:run --session "create NOTES.md with 3 bullets" --write` → file created, session id in footer.
-7. `/dsh:run --resume "add a 4th bullet"` → same session continues (file grows).
+6. `/dsh:run --write "create NOTES.md with 3 bullets"` → file created, footer says `workspace-write (no shell)`; `/dsh:run --session --write ...` is refused (write runs are one-shot).
+7. `/dsh:run --session "summarize NOTES.md"`, then `/dsh:run --resume "now list its bullets"` → same session continues.
 8. `/dsh:import` → digest acknowledged; `/dsh:run --resume` continues with the imported context.
 9. `/dsh:stop --broker` → broker gone; a later `--resume` errors explicitly ("no live broker holds it"), and after a new `--session` run the old session stays unreachable — never a silent fresh session reported as a resume.
 10. Kill Claude Code mid-background-run → worker survives; a new session's `/dsh:runs --all` still finds it.
