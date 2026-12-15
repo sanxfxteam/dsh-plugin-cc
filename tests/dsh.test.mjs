@@ -304,6 +304,26 @@ test("bridge one-shot runs default to deepseek-v4-pro at effort max, overridable
   assert.doesNotMatch(patches, /deepseek-v4-pro/);
 });
 
+test("DSH_CC_NO_WRITE refuses --write before any job or dsh run, and leaves read-only runs alone", () => {
+  const dir = makeTempDir();
+  const workspace = makeTempDir("ws-no-write-");
+  const wrapper = writeFakeDshWrapper(dir);
+  const recordFile = path.join(dir, "record.json");
+  const env = { ...process.env, CLAUDE_PLUGIN_DATA: dir, DSH_BINARY: wrapper, FAKE_DSH_RECORD_FILE: recordFile, DSH_CC_NO_WRITE: "1" };
+  const runBridge = (args) => spawnSync(process.execPath, [BRIDGE, ...args], { encoding: "utf8", env, timeout: 30_000 });
+
+  for (const args of [["run", "--write", "task"], ["run", "--background", "--write", "task"], ["import", "--write"]]) {
+    const refused = runBridge([...args, "--cwd", workspace]);
+    assert.equal(refused.status, 1, `${args.join(" ")} must be refused`);
+    assert.match(refused.stderr, /--write is turned off here: DSH_CC_NO_WRITE/);
+  }
+  assert.equal(fs.existsSync(recordFile), false, "dsh never ran");
+  assert.equal(fs.readdirSync(dir).includes("state") ? fs.readdirSync(path.join(dir, "state")).length : 0, 0, "no job was recorded");
+
+  const readOnly = runBridge(["run", "task", "--cwd", workspace]);
+  assert.equal(readOnly.status, 0, readOnly.stderr);
+});
+
 test("bridge one-shot runs default to standard mode, switchable per run, env, and config", () => {
   const dir = makeTempDir();
   const workspace = makeTempDir("ws-mode-defaults-");

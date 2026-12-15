@@ -52,7 +52,7 @@ A nonexistent `--base` errors up front ("Unknown base ref"), before any backgrou
 | Flag | Meaning |
 |---|---|
 | free text / `--prompt-file <path>` / piped stdin | the task |
-| `--write` | workspace-write sandbox (default read-only). On Windows its commands can still delete files outside the repository; see [windows.md](windows.md) |
+| `--write` | workspace-write sandbox (default read-only). On Windows its commands can still delete files outside the repository; see [windows.md](windows.md). Refused when `DSH_CC_NO_WRITE` is `1`/`true`/`yes`, which a project can set in its `.claude/settings.json` `env` (also refuses `import --write`) |
 | `--session` | run through the broker; records a resumable dsh session id |
 | `--resume`, `--resume-last` | continue the latest recorded dsh session (empty prompt = "continue"); validated against the live broker's runtime generation — a stopped or restarted broker/runtime yields an explicit error, never a silent fresh session |
 | `--fresh` | force the one-shot path |

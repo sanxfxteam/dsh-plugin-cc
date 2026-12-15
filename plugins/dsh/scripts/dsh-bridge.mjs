@@ -1057,8 +1057,17 @@ async function handleReviewCommand(argv, config) {
   await runForegroundCommand(job, (progress) => executeReviewRun({ ...request, onProgress: progress }), { json: options.json });
 }
 
-/** What dsh's Windows sandbox does not stop; see docs/windows.md. */
-function warnAboutWindowsWriteSandbox() {
+/**
+ * Gate every --write before a job exists. DSH_CC_NO_WRITE lets a project turn
+ * write runs off (from its .claude/settings.json `env`); see docs/windows.md
+ * for what dsh's Windows sandbox does not stop.
+ */
+function assertWriteAllowed() {
+  if (/^(1|true|yes)$/i.test(String(process.env.DSH_CC_NO_WRITE ?? "").trim())) {
+    throw new Error(
+      "--write is turned off here: DSH_CC_NO_WRITE is set (usually by this project's .claude/settings.json). Run without --write, or use a clone where write runs are allowed."
+    );
+  }
   if (process.platform === "win32") {
     process.stderr.write(
       "Warning: on Windows, a --write run cannot change files outside this repository, but its commands can delete them.\n"
@@ -1107,7 +1116,7 @@ async function handleRun(argv) {
   }
 
   if (options.write) {
-    warnAboutWindowsWriteSandbox();
+    assertWriteAllowed();
   }
 
   let resumeSessionId = null;
@@ -1199,6 +1208,9 @@ async function handleRunResumeCandidate(argv) {
 
 async function handleImport(argv) {
   const { options } = parseCommandInput(argv, { valueOptions: ["cwd", "source"], booleanOptions: ["json", "write"] });
+  if (options.write) {
+    assertWriteAllowed();
+  }
   const cwd = resolveCommandCwd(options);
   const workspaceRoot = resolveWorkspaceRoot(cwd);
   ensureDshAvailable(cwd);
@@ -1211,9 +1223,6 @@ async function handleImport(argv) {
     WORKSPACE_ROOT: workspaceRoot
   });
 
-  if (options.write) {
-    warnAboutWindowsWriteSandbox();
-  }
   const importSessionId = mintBrokerSessionId();
   const job = createBridgeJob({
     prefix: "import",

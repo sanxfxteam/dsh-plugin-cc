@@ -15,6 +15,8 @@ dsh runs shell commands under a write-restricted Windows token. That token block
 | read-only: `review`, `critique`, `run` without `--write` | file reading and search. The PowerShell and workflow tools are off, because both run code the model wrote | nothing is written or deleted |
 | `--write`: `run --write`, `import --write`, `delegate` | everything, including PowerShell | a command cannot change files outside the repository, but it can delete them. The bridge prints a warning |
 
+A team can turn write runs off for a repository: set `"DSH_CC_NO_WRITE": "1"` in the `env` of its `.claude/settings.json`, and every `--write` (including `/dsh:delegate`'s) is refused before anything starts.
+
 A read-only run therefore cannot run `git log` or a test suite on Windows. `review` and `critique` are not affected: the bridge collects the diff itself.
 
 In a read-only run, `minimal` keeps `glob`, `grep` and `read` instead of a shell and `str_replace_editor`, and `anchored-standard` starts with those three.

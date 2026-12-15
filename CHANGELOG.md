@@ -17,6 +17,7 @@ Windows support, checked on Windows 11 against `@deepseek-ai/dsh@0.1.1-rc.2`. Wh
 - Every command runs on Windows. Programs start through `lib/launch.mjs`, which resolves npm and pnpm `.cmd` launchers without a shell; the broker listens on a named pipe; prompts too long for a Windows command line travel in a `--patch` file.
 - `/dsh:setup` on Windows installs the CLI with pnpm and pins the cordis libraries dsh was released with. Their 2026-12-12 releases stop dsh 0.1.1-rc.2 from starting.
 - Windows read-only runs have no PowerShell or workflow tool, because dsh's sandbox there lets a command delete files. `--write` runs keep both and print a warning.
+- `DSH_CC_NO_WRITE=1` refuses every `--write` run, so a project can turn them off in its `.claude/settings.json`.
 
 ### Fixed
 
