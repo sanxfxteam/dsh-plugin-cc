@@ -19,7 +19,12 @@ import {
   writeModeOverlay
 } from "../plugins/dsh/scripts/lib/dsh.mjs";
 import { renderTaskResult } from "../plugins/dsh/scripts/lib/render.mjs";
-import { assertWriteRunAllowed, isPathInside } from "../plugins/dsh/scripts/lib/write-guard.mjs";
+import {
+  assertWriteRunAllowed,
+  diffProtectedPaths,
+  isPathInside,
+  snapshotProtectedPaths
+} from "../plugins/dsh/scripts/lib/write-guard.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE_DSH = path.join(HERE, "fake-dsh-fixture.mjs");
@@ -182,7 +187,26 @@ test("a write run is refused when its state folder is in the temp folder or the 
   assert.equal(readOnly.status, 0, readOnly.stderr);
 });
 
-test("write-guard helpers: containment", () => {
+test("a write run that changes .git/hooks, .git/config or .claude fails and names the files", () => {
+  const { runBridge } = writeRunFixture();
+  for (const file of [".git/hooks/pre-commit", ".git/config", ".claude/settings.json"]) {
+    const result = runBridge(["run", "--write", "--json", "task"], { FAKE_DSH_WRITE_FILE: file });
+    assert.equal(result.status, 1, `${file}: ${result.stderr}`);
+    const payload = JSON.parse(result.stdout);
+    assert.equal(payload.status, 1);
+    assert.ok(payload.protectedChanges.some((change) => change.path === file), JSON.stringify(payload.protectedChanges));
+
+    const rendered = runBridge(["run", "--write", "task"], { FAKE_DSH_WRITE_FILE: file });
+    assert.equal(rendered.status, 1);
+    assert.match(rendered.stdout, /changed files that make git or Claude Code run code/);
+    assert.ok(rendered.stdout.includes(file), rendered.stdout);
+  }
+  // An ordinary edit passes; a read-only run is never checked.
+  const edit = runBridge(["run", "--write", "task"], { FAKE_DSH_WRITE_FILE: "a.txt" });
+  assert.equal(edit.status, 0, edit.stderr);
+});
+
+test("write-guard helpers: containment, snapshots and diffs", () => {
   const root = makeTempDir("guard-");
   assert.ok(isPathInside(path.join(root, "a", "b"), root));
   assert.ok(isPathInside(root, root));
@@ -190,6 +214,19 @@ test("write-guard helpers: containment", () => {
   if (process.platform === "win32") {
     assert.ok(isPathInside(path.join(root, "A").toUpperCase(), root.toLowerCase(), "win32"));
   }
+
+  fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".git", "config"), "[core]\n");
+  const before = snapshotProtectedPaths(root);
+  fs.writeFileSync(path.join(root, ".git", "hooks", "post-checkout"), "#!/bin/sh\n");
+  fs.writeFileSync(path.join(root, ".git", "config"), "[core]\n\thooksPath = x\n");
+  fs.mkdirSync(path.join(root, ".claude"));
+  fs.writeFileSync(path.join(root, "unrelated.txt"), "x");
+  assert.deepEqual(diffProtectedPaths(before, snapshotProtectedPaths(root)), [
+    { path: ".claude", change: "created" },
+    { path: ".git/config", change: "modified" },
+    { path: ".git/hooks/post-checkout", change: "created" }
+  ]);
 
   assert.throws(
     () => assertWriteRunAllowed({ workspaceRoot: root, stateDir: path.join(root, "s"), env: {}, tmpDir: makeTempDir("t-") }),

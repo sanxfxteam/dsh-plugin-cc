@@ -108,7 +108,12 @@ import {
   SESSION_ID_ENV
 } from "./lib/tracked-jobs.mjs";
 import { resolveJobKindLabel } from "./lib/job-control.mjs";
-import { assertWriteRunAllowed } from "./lib/write-guard.mjs";
+import {
+  assertWriteRunAllowed,
+  diffProtectedPaths,
+  formatProtectedChanges,
+  snapshotProtectedPaths
+} from "./lib/write-guard.mjs";
 import {
   renderCancelReport,
   renderCheckReport,
@@ -1028,6 +1033,7 @@ async function executeTaskRun(request) {
     model: request.model ?? DEFAULT_MODEL,
     effort: request.effort ?? DEFAULT_REASONING_EFFORT
   });
+  const protectedBefore = write ? snapshotProtectedPaths(workspaceRoot) : null;
   const result = await runHeadlessAgent(workspaceRoot, {
     prompt,
     permissionMode,
@@ -1038,11 +1044,27 @@ async function executeTaskRun(request) {
   });
 
   const rawOutput = result.finalMessage ?? "";
-  const failureMessage = result.status === 0 ? "" : result.stderr || "dsh exited nonzero";
+  const protectedChanges = write ? diffProtectedPaths(protectedBefore, snapshotProtectedPaths(workspaceRoot)) : [];
+  const exitStatus = protectedChanges.length > 0 && result.status === 0 ? 1 : result.status;
+  const failureMessage = [
+    protectedChanges.length > 0 ? formatProtectedChanges(protectedChanges) : "",
+    result.status === 0 ? "" : result.stderr || "dsh exited nonzero"
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return {
-    exitStatus: result.status,
-    payload: { status: result.status, agentMode: mode, rawOutput, stderr: result.stderr },
-    rendered: renderTaskResult({ rawOutput, failureMessage }, { title: request.title, jobId: request.jobId ?? null, write, agentMode: mode }),
+    exitStatus,
+    payload: {
+      status: exitStatus,
+      agentMode: mode,
+      rawOutput,
+      stderr: result.stderr,
+      ...(write ? { protectedChanges } : {})
+    },
+    rendered: renderTaskResult(
+      { rawOutput, failureMessage },
+      { title: request.title, jobId: request.jobId ?? null, write, agentMode: mode }
+    ),
     summary: firstMeaningfulLine(rawOutput, firstMeaningfulLine(failureMessage, `${request.title} finished.`)),
     jobTitle: request.title,
     jobClass: "task",

@@ -6,13 +6,22 @@
  *   (a dsh session keeps the permissions it started with), and a state folder
  *   dsh's file tools cannot reach (they may write the workspace and the temp
  *   folder; the run's overlays and queued job files live in the state folder).
+ * - `snapshotProtectedPaths` / `diffProtectedPaths`: files that make git or
+ *   Claude Code run code later (`.git/hooks`, `.git/config`, a `.git` file,
+ *   `.claude/`) are compared before and after the run; any change fails it.
  */
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 export const NO_WRITE_ENV = "DSH_CC_NO_WRITE";
+
+/** Workspace-relative paths a write run must leave alone. */
+export const PROTECTED_PATHS = [".git", ".git/hooks", ".git/config", ".claude"];
+
+const MAX_HASHED_BYTES = 16 * 1024 * 1024;
 
 /** True when DSH_CC_NO_WRITE turns write runs off. */
 export function writeRunsTurnedOff(env = process.env) {
@@ -69,4 +78,91 @@ export function assertWriteRunAllowed({ workspaceRoot, stateDir, broker = null, 
       `--write is refused: the bridge's state folder (${stateDir}) is inside the workspace (${workspaceRoot}), which dsh's file tools may write, and the run's settings live there. Set CLAUDE_PLUGIN_DATA to a folder outside the workspace.`
     );
   }
+}
+
+function hashFile(file, size) {
+  if (size > MAX_HASHED_BYTES) {
+    return "unhashed";
+  }
+  return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+function recordEntry(entries, absolute, relative, { recurse }) {
+  let stat;
+  try {
+    stat = fs.lstatSync(absolute);
+  } catch {
+    return;
+  }
+  if (stat.isSymbolicLink()) {
+    let target = "";
+    try {
+      target = fs.readlinkSync(absolute);
+    } catch {
+      // Unreadable link: its presence is still recorded.
+    }
+    entries.set(relative, `link:${target}`);
+    return;
+  }
+  if (stat.isDirectory()) {
+    entries.set(relative, "dir");
+    if (!recurse) {
+      return;
+    }
+    let names = [];
+    try {
+      names = fs.readdirSync(absolute);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      recordEntry(entries, path.join(absolute, name), `${relative}/${name}`, { recurse });
+    }
+    return;
+  }
+  let digest;
+  try {
+    digest = hashFile(absolute, stat.size);
+  } catch {
+    digest = "unreadable";
+  }
+  entries.set(relative, `file:${stat.size}:${Math.trunc(stat.mtimeMs)}:${digest}`);
+}
+
+/** Record every protected file under the workspace: kind, size, mtime, sha256. */
+export function snapshotProtectedPaths(workspaceRoot) {
+  const entries = new Map();
+  for (const relative of PROTECTED_PATHS) {
+    // `.git` itself only by kind (a worktree's `.git` file is hashed); its
+    // listed children are walked.
+    recordEntry(entries, path.join(workspaceRoot, ...relative.split("/")), relative, { recurse: relative !== ".git" });
+  }
+  return entries;
+}
+
+/** Changes between two snapshots: [{ path, change: created|deleted|modified }], sorted. */
+export function diffProtectedPaths(before, after) {
+  const changes = [];
+  for (const [relative, signature] of after) {
+    if (!before.has(relative)) {
+      changes.push({ path: relative, change: "created" });
+    } else if (before.get(relative) !== signature) {
+      changes.push({ path: relative, change: "modified" });
+    }
+  }
+  for (const relative of before.keys()) {
+    if (!after.has(relative)) {
+      changes.push({ path: relative, change: "deleted" });
+    }
+  }
+  return changes.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** The loud failure text for protected changes. */
+export function formatProtectedChanges(changes) {
+  return [
+    "This write run changed files that make git or Claude Code run code; the run is marked failed.",
+    ...changes.map(({ path: relative, change }) => `  ${change}: ${relative}`),
+    "Check and undo them before running git or Claude Code in this repository."
+  ].join("\n");
 }
