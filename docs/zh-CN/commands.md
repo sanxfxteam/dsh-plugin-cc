@@ -2,7 +2,7 @@
 
 [English](../commands.md) | [简体中文](commands.md)
 
-最后同步：2026-08-16。
+最后同步：2026-12-14。
 
 每个 `/dsh:*` 命令对应一个 `dsh-bridge.mjs` 子命令。`plugins/dsh/commands/` 中的 Markdown 只定义调用措辞和展示方式；本页是参数行为的中文参考。所有命令都接受 `--json`（输出机器可读数据）和 `--cwd <dir>`。
 
@@ -54,7 +54,7 @@ JSON payload 携带 `agentMode`（broker 承载的运行上报 broker 实际组�
 | 参数 | 含义 |
 |---|---|
 | 自由文本 / `--prompt-file <path>` / stdin | 任务内容 |
-| `--write` | 使用 `workspace-write` 沙箱；默认只读 |
+| `--write` | 使用 `workspace-write` 沙箱；默认只读。在 Windows 上，其命令仍可删除仓库之外的文件，详见 [windows.md](../windows.md)（英文） |
 | `--session` | 通过 broker 执行并记录可恢复 session ID |
 | `--resume`、`--resume-last` | 恢复最近的 dsh 会话；会校验当前 broker runtime generation，broker 已停止或重启时明确报错，不会静默创建新会话 |
 | `--fresh` | 强制走一次性运行路径 |

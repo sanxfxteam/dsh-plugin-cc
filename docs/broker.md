@@ -8,7 +8,7 @@ The DSH SDK server get-or-creates agents by `sessionId` **inside one live proces
 
 ## Files
 
-- `<tmpdir>/dsh-cc-<workspace-hash>.sock` — the unix socket (removed on shutdown). It lives in tmpdir, not the state dir, because macOS limits `sun_path` to ~104 bytes and `CLAUDE_PLUGIN_DATA`-based paths exceed it.
+- `<tmpdir>/dsh-cc-<workspace-hash>.sock` — the unix socket (removed on shutdown). It lives in tmpdir, not the state dir, because macOS limits `sun_path` to ~104 bytes and `CLAUDE_PLUGIN_DATA`-based paths exceed it. On Windows it is the named pipe `\\.\pipe\dsh-cc-<workspace-hash>`, which is not a file and disappears with its owner.
 - `broker/broker.pid` (state dir) — daemon pid, written only after the socket is bound (the pid file must never name a daemon that does not own the socket)
 - `broker/broker.json` (state dir) — pid, socket path, provider/model, permission mode, `lastSessionId`, start time
 - `broker/broker.starting` (state dir) — O_EXCL startup lock held by the `ensureBroker` caller that is spawning the daemon; contains `{ pid, startedAt }`

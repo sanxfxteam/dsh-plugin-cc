@@ -50,6 +50,14 @@ export function resolveBrokerPaths(workspaceRoot) {
   };
 }
 
+/**
+ * Whether the socket may be answering. A Windows named pipe is not a file, so
+ * there is nothing to stat: only a request can tell.
+ */
+export function brokerSocketMayExist(socketPath) {
+  return process.platform === "win32" || fs.existsSync(socketPath);
+}
+
 function readPid(pidFile) {
   try {
     const pid = Number(fs.readFileSync(pidFile, "utf8").trim());
@@ -105,7 +113,7 @@ export function brokerRequest(socketPath, method, params = {}, { timeoutMs = 30_
 export async function getBrokerStatus(workspaceRoot) {
   const { socketPath, pidFile, infoFile } = resolveBrokerPaths(workspaceRoot);
   const pid = readPid(pidFile);
-  if (!pid || !isPidAlive(pid) || !fs.existsSync(socketPath)) {
+  if (!pid || !isPidAlive(pid) || !brokerSocketMayExist(socketPath)) {
     return null;
   }
   try {

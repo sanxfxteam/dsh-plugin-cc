@@ -5,7 +5,7 @@ import test from "node:test";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { makeTempDir, withEnv } from "./helpers.mjs";
+import { makeTempDir, withEnv, writeLauncher } from "./helpers.mjs";
 
 import { getBrokerStatus, stopBroker } from "../plugins/dsh/scripts/lib/broker-client.mjs";
 import { isPidAlive } from "../plugins/dsh/scripts/lib/process.mjs";
@@ -34,10 +34,7 @@ function spawnSentinel() {
 }
 
 function writeFakeRuntimeWrapper(dir) {
-  const wrapper = path.join(dir, "dsh");
-  const runtime = path.join(TESTS_DIR, "fake-sdk-runtime.mjs");
-  fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${runtime}"\n`, { mode: 0o755 });
-  return wrapper;
+  return writeLauncher(dir, "dsh", path.join(TESTS_DIR, "fake-sdk-runtime.mjs"));
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

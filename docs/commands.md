@@ -16,7 +16,7 @@ Resolution: per-run `--mode` > `DSH_CC_MODE` > `/dsh:setup --mode <m>` > built-i
 
 JSON payloads carry `agentMode` (broker-backed runs report the broker's composed mode). The task footer splits the two orthogonal facts: `agent mode: standard · sandbox: read-only`.
 
-`minimal` and `anchored-standard` both tighten the persona (`includeHarnessIdentity` / `includeRuntimeContext` off) and insert [`lib/tool-bootstrap.mjs`](../plugins/dsh/scripts/lib/tool-bootstrap.mjs). That plugin registers a `complete: true` persona section and filters assemble as the outermost waterfall transform so the model sees one RL sentence (`dsh-persona` cannot mount on headless/cc). `minimal` also disables the rest of the dsh-base tool rows and turns off bash `run_in_background` (job tools are gone). `anchored-standard` denies hidden tools at `tools/pre-execute` until promoted (phase frozen at assemble, because 0.1.1-rc.2 still logs the current response before execute), and strips `agent-instructions` / `skill-catalog` until then. Optional `DSH_CC_SNAPSHOT_FILE` appends JSONL after pre-step and again on `request/header`. Neither mode switches to official PTY bash or `dsh-fs-local`.
+`minimal` and `anchored-standard` both tighten the persona (`includeHarnessIdentity` / `includeRuntimeContext` off) and insert [`lib/tool-bootstrap.mjs`](../plugins/dsh/scripts/lib/tool-bootstrap.mjs). That plugin registers a `complete: true` persona section and filters assemble as the outermost waterfall transform so the model sees one RL sentence (`dsh-persona` cannot mount on headless/cc). `minimal` also disables the rest of the dsh-base tool rows and turns off bash `run_in_background` (job tools are gone). `anchored-standard` denies hidden tools at `tools/pre-execute` until promoted (phase frozen at assemble, because 0.1.1-rc.2 still logs the current response before execute), and strips `agent-instructions` / `skill-catalog` until then. Optional `DSH_CC_SNAPSHOT_FILE` appends JSONL after pre-step and again on `request/header`. Neither mode switches to official PTY bash or `dsh-fs-local`. Windows uses PowerShell instead of bash, and read-only runs there have no shell at all: see [windows.md](windows.md).
 
 ## `/dsh:check` → `check`
 
@@ -52,7 +52,7 @@ A nonexistent `--base` errors up front ("Unknown base ref"), before any backgrou
 | Flag | Meaning |
 |---|---|
 | free text / `--prompt-file <path>` / piped stdin | the task |
-| `--write` | workspace-write sandbox (default read-only) |
+| `--write` | workspace-write sandbox (default read-only). On Windows its commands can still delete files outside the repository; see [windows.md](windows.md) |
 | `--session` | run through the broker; records a resumable dsh session id |
 | `--resume`, `--resume-last` | continue the latest recorded dsh session (empty prompt = "continue"); validated against the live broker's runtime generation — a stopped or restarted broker/runtime yields an explicit error, never a silent fresh session |
 | `--fresh` | force the one-shot path |

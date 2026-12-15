@@ -2,7 +2,7 @@
 
 [English](../troubleshooting.md) | [简体中文](troubleshooting.md)
 
-最后同步：2026-08-14。首先运行 `/dsh:check`；该命令只读，并会列出缺失条件和下一步操作。
+最后同步：2026-12-14。首先运行 `/dsh:check`；该命令只读，并会列出缺失条件和下一步操作。
 
 ## 无法找到 DeepSeek Harness
 
@@ -14,6 +14,7 @@
 - **缺少 `npm`：**安装 Node（自带 npm）后重试。
 - **缺少 `pnpm`：**运行 `corepack enable`，或安装兼容版本的 `pnpm` 后重试。profile 插件安装始终需要 pnpm。
 - **原生插件编译失败（`sharp`、`node-pty`）：**清理插件数据目录对应的 npm 缓存后重跑 `/dsh:setup`，或改用 `--harness` 指向已构建的源码目录。
+- **Windows：**setup 使用 pnpm 而不是 npm 安装 CLI，详见 [windows.md](../windows.md)（英文）。
 - **不要把 `npx` 当作长期 binary**，也不要跟随 npm dist-tag（SDK server 的 `latest` 与 CLI 的 `latest` 不是同一版本）。
 
 ## 凭据未就绪

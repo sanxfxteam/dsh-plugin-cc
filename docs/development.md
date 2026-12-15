@@ -7,7 +7,7 @@
 - **Every DSH assumption is a row in [dsh-compat.md](dsh-compat.md)** with a verification command. New assumption → new row, same commit.
 - **Third-party provenance goes in [NOTICE](../NOTICE).** Mechanism ports, research citations, and architectural inspiration are named there with the correct license and URL in the same commit. Do not guess MIT. See CONTRIBUTING.md ground rule 4.
 - **stdout discipline.** Bridge stdout is user-facing rendered text (or `--json` payloads); progress goes to stderr and the job log. Broker-runtime stdout is JSON-RPC only — never add a stdout logger to the `cc` profile.
-- **POSIX only for v1** (unix sockets, pgrep). Gate any Windows work behind its own design pass.
+- **macOS, Linux and Windows.** Start every program through `resolveLaunch` (`lib/launch.mjs`), never a bare `spawn` of a command name, and read [windows.md](windows.md) before touching process, socket, lock or sandbox code.
 
 ## Adding a slash command
 

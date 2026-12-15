@@ -4,6 +4,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { formatWindowsWrapper } from "../plugins/dsh/scripts/lib/launch.mjs";
+
+export const WINDOWS = process.platform === "win32";
+
+/** Write an executable `<dir>/<name>` running a node script (a `.cmd` on Windows); returns its path. */
+export function writeLauncher(dir, name, script) {
+  const file = path.join(dir, WINDOWS ? `${name}.cmd` : name);
+  const text = WINDOWS ? formatWindowsWrapper(process.execPath, script) : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`;
+  fs.writeFileSync(file, text, { mode: 0o755 });
+  return file;
+}
+
 /** Create a unique temp dir and return its path. */
 export function makeTempDir(prefix = "dsh-plugin-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

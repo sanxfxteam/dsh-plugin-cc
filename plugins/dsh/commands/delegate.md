@@ -10,6 +10,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/dsh-bridge.mjs" run --background --write "$A
 ```
 
 Rules:
-- Include `--write` only when the task is supposed to modify files; omit it for analysis/investigation tasks.
+- Include `--write` only when the task is supposed to modify files; omit it for analysis/investigation tasks. On Windows, relay the warning it prints.
 - Immediately relay the returned run id to the user, then continue with other work.
 - Check progress with `/dsh:runs <run-id>` and fetch the result with `/dsh:show <run-id>` when it finishes.

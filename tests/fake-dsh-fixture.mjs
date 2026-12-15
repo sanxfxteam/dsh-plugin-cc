@@ -18,6 +18,7 @@ if (recordFile) {
       {
         argv,
         cwd: process.cwd(),
+        lastPatch: argv.includes("--patch") ? fs.readFileSync(argv[argv.lastIndexOf("--patch") + 1], "utf8") : null,
         env: {
           DSH_PERMISSION_MODE: process.env.DSH_PERMISSION_MODE ?? null,
           DSH_TOOLS_MODE: process.env.DSH_TOOLS_MODE ?? null

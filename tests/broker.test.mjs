@@ -3,9 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { makeTempDir, withEnv } from "./helpers.mjs";
+import { makeTempDir, WINDOWS, withEnv, writeLauncher } from "./helpers.mjs";
 
 import {
   brokerRequest,
@@ -19,25 +19,34 @@ import { resolveStateDir } from "../plugins/dsh/scripts/lib/state.mjs";
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const BROKER_SCRIPT = path.join(TESTS_DIR, "..", "plugins", "dsh", "scripts", "dsh-broker.mjs");
 
-/** Count live broker daemons serving this state dir (ps-based, POSIX). */
+/** Count live broker daemons serving this state dir. */
 function countBrokerDaemons(stateDir) {
-  const out = execFileSync("ps", ["ax", "-o", "command="], { encoding: "utf8" });
+  const out = WINDOWS
+    ? execFileSync(
+        "powershell.exe",
+        ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | ForEach-Object CommandLine"],
+        { encoding: "utf8" }
+      )
+    : execFileSync("ps", ["ax", "-o", "command="], { encoding: "utf8" });
   return out.split("\n").filter((line) => line.includes("dsh-broker.mjs") && line.includes(stateDir)).length;
 }
 
 /**
  * A wrapper `dsh` that records its argv (`--profile cc --patch ...`), then
- * execs the fake SDK runtime, so the broker's spawn path runs unmodified.
+ * becomes the fake SDK runtime, so the broker's spawn path runs unmodified.
  */
 function writeFakeRuntimeWrapper(dir) {
-  const wrapper = path.join(dir, "dsh");
-  const runtime = path.join(TESTS_DIR, "fake-sdk-runtime.mjs");
+  const runtime = pathToFileURL(path.join(TESTS_DIR, "fake-sdk-runtime.mjs")).href;
+  const script = path.join(dir, "runtime.mjs");
   fs.writeFileSync(
-    wrapper,
-    `#!/bin/sh\nprintf '%s\\n' "$@" > "${dir}/runtime-argv.txt"\nexec "${process.execPath}" "${runtime}"\n`,
-    { mode: 0o755 }
+    script,
+    [
+      'import fs from "node:fs";',
+      `fs.writeFileSync(${JSON.stringify(path.join(dir, "runtime-argv.txt"))}, process.argv.slice(2).join("\\n"));`,
+      `await import(${JSON.stringify(runtime)});`
+    ].join("\n")
   );
-  return wrapper;
+  return writeLauncher(dir, "dsh", script);
 }
 
 function readRuntimeArgv(dir) {
@@ -80,8 +89,8 @@ test("broker multi-turn: session continuity, status, and shutdown", async () => 
 
     // Standard applies no mode overlay; minimal/anchored-standard are opt-in.
     const runtimeArgv = readRuntimeArgv(binDir);
-    assert.ok(!runtimeArgv.some((arg) => arg.endsWith("mode-minimal.yml")));
-    assert.ok(!runtimeArgv.some((arg) => arg.endsWith("mode-anchored-standard.yml")));
+    assert.ok(!runtimeArgv.some((arg) => /mode-minimal(-no-shell)?\.yml$/.test(arg)));
+    assert.ok(!runtimeArgv.some((arg) => /mode-anchored-standard(-no-shell)?\.yml$/.test(arg)));
 
     // A live broker's mode is fixed at spawn: asking for another mode is
     // an explicit refusal, never a silent divergence or a restart.
@@ -110,9 +119,9 @@ test("a minimal-mode broker composes the two-tool overlay and refuses a standard
     assert.equal(status.mode, "minimal");
 
     const runtimeArgv = readRuntimeArgv(binDir);
-    const modePatch = runtimeArgv.find((arg) => arg.endsWith("mode-minimal.yml"));
+    const modePatch = runtimeArgv.find((arg) => /mode-minimal(-no-shell)?\.yml$/.test(arg));
     assert.ok(modePatch, `runtime argv carries the mode overlay: ${runtimeArgv.join(" ")}`);
-    assert.match(fs.readFileSync(modePatch, "utf8"), /- id: tool-fs\n  disabled: true/);
+    assert.match(fs.readFileSync(modePatch, "utf8"), /- id: tool-subagent\n  disabled: true/);
     assert.match(fs.readFileSync(modePatch, "utf8"), /id: cc-tool-bootstrap/);
 
     await assert.rejects(
@@ -140,7 +149,7 @@ test("an anchored-standard broker inserts the bootstrap overlay and refuses othe
     assert.equal(status.mode, "anchored-standard");
 
     const runtimeArgv = readRuntimeArgv(binDir);
-    const modePatch = runtimeArgv.find((arg) => arg.endsWith("mode-anchored-standard.yml"));
+    const modePatch = runtimeArgv.find((arg) => /mode-anchored-standard(-no-shell)?\.yml$/.test(arg));
     assert.ok(modePatch, `runtime argv carries the anchored overlay: ${runtimeArgv.join(" ")}`);
     const yaml = fs.readFileSync(modePatch, "utf8");
     assert.match(yaml, /id: cc-tool-bootstrap/);
@@ -278,8 +287,25 @@ test("daemon startup: dead-owner socket is taken over, live-owner socket is refu
     ];
     const env = { ...process.env, CLAUDE_PLUGIN_DATA: dataDir, DSH_BINARY: wrapper };
 
-    // Live foreign owner recorded: the daemon must refuse to take the socket.
     fs.mkdirSync(path.dirname(pidFile), { recursive: true });
+    if (WINDOWS) {
+      // A pipe vanishes with its owner, so a recorded pid proves nothing (it
+      // may be reused): start anyway, and refuse only a daemon that answers.
+      fs.writeFileSync(pidFile, `${process.pid}\n`);
+      try {
+        await ensureBroker(workspace, { permissionMode: "read-only" });
+        const { pid } = await getBrokerStatus(workspace);
+        const second = spawnSync(process.execPath, daemonArgs, { env, encoding: "utf8", timeout: 15_000 });
+        assert.equal(second.status, 1);
+        assert.match(second.stderr, /already running/);
+        assert.equal((await getBrokerStatus(workspace)).pid, pid, "the live daemon keeps the pipe");
+      } finally {
+        await stopBroker(workspace);
+      }
+      return;
+    }
+
+    // Live foreign owner recorded: the daemon must refuse to take the socket.
     fs.writeFileSync(socketPath, "not-a-socket");
     fs.writeFileSync(pidFile, `${process.pid}\n`);
     const refused = spawnSync(process.execPath, daemonArgs, { env, encoding: "utf8", timeout: 15_000 });

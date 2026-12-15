@@ -5,7 +5,7 @@ import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { makeTempDir } from "./helpers.mjs";
+import { makeTempDir, WINDOWS, writeLauncher } from "./helpers.mjs";
 
 import {
   HARNESS_CLI_PACKAGE,
@@ -134,6 +134,23 @@ exit 0
   return { npm, templatePath };
 }
 
+/** Windows installs through pnpm, so its fake also answers `add` (in the cwd, as pnpm does). */
+function writeFakeWindowsPnpm(binDir) {
+  const script = path.join(binDir, "fake-pnpm.mjs");
+  fs.writeFileSync(
+    script,
+    `import fs from "node:fs";
+if (process.argv.includes("--version")) { console.log("11.7.0-fake"); process.exit(0); }
+if (process.argv[2] !== "add" || !fs.existsSync("package.json")) { console.error("unexpected pnpm call"); process.exit(1); }
+const dir = "node_modules/@deepseek-ai/dsh";
+fs.mkdirSync(dir + "/lib", { recursive: true });
+fs.copyFileSync(process.env.FAKE_DSH_BIN_TEMPLATE, dir + "/lib/bin.js");
+fs.writeFileSync(dir + "/package.json", JSON.stringify({ name: "@deepseek-ai/dsh", version: "${HARNESS_NPM_VERSION}", type: "module" }));
+`
+  );
+  return writeLauncher(binDir, "pnpm", script);
+}
+
 function writeFakePnpm(binDir) {
   const pnpm = path.join(binDir, "pnpm");
   fs.writeFileSync(
@@ -155,8 +172,12 @@ function makeSetupEnv() {
   const fakeBinDir = makeTempDir("fakebin-");
   const templatePath = path.join(fakeBinDir, "fake-dsh-bin.mjs");
   fs.writeFileSync(templatePath, FAKE_BIN_SOURCE);
-  writeFakeNpm(fakeBinDir, templatePath);
-  writeFakePnpm(fakeBinDir);
+  if (WINDOWS) {
+    writeFakeWindowsPnpm(fakeBinDir);
+  } else {
+    writeFakeNpm(fakeBinDir, templatePath);
+    writeFakePnpm(fakeBinDir);
+  }
   const env = {
     ...process.env,
     CLAUDE_PLUGIN_DATA: dataDir,
@@ -164,17 +185,15 @@ function makeSetupEnv() {
     DEEPSEEK_API_KEY: "test-key",
     DSH_BINARY: "",
     FAKE_DSH_BIN_TEMPLATE: templatePath,
-    PATH: `${fakeBinDir}:${process.env.PATH}`
+    PATH: `${fakeBinDir}${path.delimiter}${process.env.PATH}`
   };
   return { dataDir, dshHome, fakeBinDir, templatePath, env };
 }
 
 /** A dsh the plugin did not install, for DSH_BINARY / PATH scenarios. */
 function writeExternalDsh(dir = makeTempDir("external-dsh-")) {
-  fs.writeFileSync(path.join(dir, "bin.js"), FAKE_BIN_SOURCE);
-  const dsh = path.join(dir, "dsh");
-  fs.writeFileSync(dsh, `#!/bin/sh\nexec "${process.execPath}" "${dir}/bin.js" "$@"\n`, { mode: 0o755 });
-  return dsh;
+  fs.writeFileSync(path.join(dir, "bin.mjs"), FAKE_BIN_SOURCE);
+  return writeLauncher(dir, "dsh", path.join(dir, "bin.mjs"));
 }
 
 function runBridge(args, env, cwd) {
@@ -221,7 +240,7 @@ test("setup with no args installs the pinned npm CLI and registry SDK specs", (t
   assert.equal(config.npmPrefix, path.join(dataDir, "npm"));
   assert.equal(config.harnessCheckout, undefined);
   assert.ok(fs.existsSync(config.dshBinary));
-  assert.match(fs.readFileSync(config.dshBinary, "utf8"), /@deepseek-ai\/dsh\/lib\/bin\.js/);
+  assert.match(fs.readFileSync(config.dshBinary, "utf8"), /@deepseek-ai[\\/]dsh[\\/]lib[\\/]bin\.js/);
 
   const addLog = fs.readFileSync(path.join(dshHome, "plugin-add.log"), "utf8").trim().split("\n");
   assert.equal(addLog.length, 1);
@@ -263,7 +282,7 @@ test("setup --harness on a built checkout links dsh and installs the SDK server 
   assert.equal(config.harnessCheckout, checkout);
   assert.equal(config.sdkProfileVersion, harnessProfileIdentity(checkout));
   assert.ok(fs.existsSync(config.dshBinary));
-  assert.match(fs.readFileSync(config.dshBinary, "utf8"), /apps\/cli\/lib\/bin\.js/);
+  assert.match(fs.readFileSync(config.dshBinary, "utf8"), /apps[\\/]cli[\\/]lib[\\/]bin\.js/);
 
   const addLog = fs.readFileSync(path.join(dshHome, "plugin-add.log"), "utf8").trim().split("\n");
   assert.equal(addLog.length, 1);
@@ -547,13 +566,8 @@ test("plain setup migrates a pre-npm source config to the npm pin", (t) => {
   const { dataDir, dshHome, env } = makeSetupEnv();
   const workspace = makeTempDir("ws-legacy-");
   const checkout = writeFakeCheckout(makeTempDir("legacy-checkout-"));
-  const wrapper = path.join(dataDir, "bin", "dsh");
-  fs.mkdirSync(path.dirname(wrapper), { recursive: true });
-  fs.writeFileSync(
-    wrapper,
-    `#!/bin/sh\nexec "${process.execPath}" "${checkout}/apps/cli/lib/bin.js" "$@"\n`,
-    { mode: 0o755 }
-  );
+  fs.mkdirSync(path.join(dataDir, "bin"), { recursive: true });
+  const wrapper = writeLauncher(path.join(dataDir, "bin"), "dsh", path.join(checkout, "apps", "cli", "lib", "bin.js"));
   fs.writeFileSync(
     path.join(dataDir, "config.json"),
     `${JSON.stringify({ dshBinary: wrapper, harnessCheckout: checkout }, null, 2)}\n`
@@ -572,7 +586,7 @@ test("plain setup migrates a pre-npm source config to the npm pin", (t) => {
   assert.equal(config.dshInstall, "npm");
   assert.equal(config.harnessCheckout, undefined);
   assert.equal(config.sdkProfileVersion, NPM_PROFILE_IDENTITY);
-  assert.match(fs.readFileSync(config.dshBinary, "utf8"), /@deepseek-ai\/dsh\/lib\/bin\.js/);
+  assert.match(fs.readFileSync(config.dshBinary, "utf8"), /@deepseek-ai[\\/]dsh[\\/]lib[\\/]bin\.js/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dshHome, "plugin-add.log"), "utf8").trim()), [
     "plugin",
     "--profile",
@@ -682,9 +696,7 @@ test("setup reinstalls the npm pin when the prefix lost its CLI, even with dsh o
   // PATH: availability alone must not convince setup the pin is installed.
   fs.rmSync(path.join(dataDir, "npm"), { recursive: true, force: true });
   fs.rmSync(path.join(dataDir, "bin"), { recursive: true, force: true });
-  fs.writeFileSync(path.join(fakeBinDir, "dsh"), `#!/bin/sh\nexec "${process.execPath}" "${templatePath}" "$@"\n`, {
-    mode: 0o755
-  });
+  writeLauncher(fakeBinDir, "dsh", templatePath);
 
   const stale = JSON.parse(runBridge(["check", "--json", "--cwd", workspace], env, workspace).stdout);
   assert.equal(stale.npm.ok, false);
@@ -783,9 +795,7 @@ test("setup rewrites a deleted wrapper without reinstalling the intact pin", (t)
   // Only the wrapper is cleaned; the pinned package survives and an
   // unrelated dsh answers on PATH, so nothing else looks broken.
   fs.rmSync(path.join(dataDir, "bin"), { recursive: true, force: true });
-  fs.writeFileSync(path.join(fakeBinDir, "dsh"), `#!/bin/sh\nexec "${process.execPath}" "${templatePath}" "$@"\n`, {
-    mode: 0o755
-  });
+  writeLauncher(fakeBinDir, "dsh", templatePath);
 
   const stale = JSON.parse(runBridge(["check", "--json", "--cwd", workspace], env, workspace).stdout);
   assert.equal(stale.npm.ok, false);

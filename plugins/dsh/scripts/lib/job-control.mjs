@@ -32,7 +32,7 @@ export function filterJobsForSession(jobs, { sessionId } = {}) {
 }
 
 /** Live job snapshot: reconciles a recorded `running` with actual pid liveness. */
-function reconcileJob(job) {
+export function reconcileJob(job) {
   if (job.status !== "running" && job.status !== "queued") {
     return job;
   }

@@ -11,7 +11,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/dsh-bridge.mjs" run "$ARGUMENTS"
 
 Flags (explain to the user when relevant):
 - Default: one-shot headless run, **read-only** sandbox. Crash-isolated, not resumable.
-- `--write`: allow workspace file edits (workspace-write sandbox).
+- `--write`: allow workspace file edits (workspace-write sandbox). On Windows the bridge warns that commands can delete files outside the repository; relay that to the user.
 - `--session`: run through the shared broker and record a resumable dsh session id.
 - `--resume` (or `--resume-last`): continue the most recent recorded dsh session; new text becomes the follow-up prompt, empty means "continue". The resume is validated against the live broker runtime — if the broker was stopped or restarted since, the command errors and asks for a fresh `--session` instead of silently starting over (relay that to the user).
 - `--model <name>` / `--effort low|high|max`: per-run model selection (ignored on `--resume`; the broker keeps its startup model). Defaults: `deepseek-v4-pro` at effort `max`. `low` is in the official schema; `medium` is not. A vision id such as `deepseek-v4-flash-vision-exp` does not attach Claude chat images — this plugin sends text only.

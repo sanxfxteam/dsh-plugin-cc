@@ -3,7 +3,8 @@
  * (fallback: os tmpdir). Same layout as the Grok Build plugin:
  *
  *   state.json        — job index (bounded, newest first wins on prune)
- *   state.json.lock   — `wx`-created lock file guarding read-modify-write
+ *   state.json.lock   — `wx`-created lock file guarding read-modify-write;
+ *                       holds its owner's pid so a dead owner's can be reclaimed
  *   jobs/<id>.json    — full job record incl. the queued run request
  *   jobs/<id>.log     — combined progress + agent output tail
  *   broker/           — broker socket, pid file, and last-session record
@@ -16,6 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { isPidAlive } from "./process.mjs";
 import { resolveWorkspaceRoot } from "./workspace.mjs";
 
 const STATE_VERSION = 1;
@@ -28,6 +30,15 @@ const BROKER_DIR_NAME = "broker";
 const MAX_JOBS = 50;
 const LOCK_MAX_ATTEMPTS = 100;
 const LOCK_RETRY_MS = 20;
+// The lock is held for milliseconds, so one this old was left by a killed process.
+const LOCK_STALE_MS = 10_000;
+// Windows refuses to touch a file another process has open or is deleting;
+// that is contention, not a permission problem, so it is retried.
+const WINDOWS_BUSY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+function isWindowsBusy(error) {
+  return process.platform === "win32" && WINDOWS_BUSY_CODES.has(error?.code);
+}
 
 /** ISO timestamp used across all job records. */
 export function nowIso() {
@@ -83,10 +94,14 @@ export function resolveBrokerDir(cwd) {
  * Unix-socket path for the workspace broker. Deliberately NOT inside the
  * state dir: `sun_path` is limited to ~104 bytes on macOS, and
  * CLAUDE_PLUGIN_DATA-based paths exceed it. A short tmpdir path keyed by
- * the same workspace hash stays unique per workspace.
+ * the same workspace hash stays unique per workspace. Windows uses a named
+ * pipe, which is not a file: it disappears with the process that owns it.
  */
 export function resolveBrokerSocketPath(cwd) {
   const hash = path.basename(resolveStateDir(cwd)).split("-").pop();
+  if (process.platform === "win32") {
+    return `\\\\.\\pipe\\dsh-cc-${hash}`;
+  }
   return path.join(os.tmpdir(), `dsh-cc-${hash}.sock`);
 }
 
@@ -104,7 +119,37 @@ function writeFileAtomic(filePath, content) {
     `.${path.basename(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
   );
   fs.writeFileSync(tempPath, content, "utf8");
-  fs.renameSync(tempPath, filePath);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      fs.renameSync(tempPath, filePath);
+      return;
+    } catch (error) {
+      if (!isWindowsBusy(error) || attempt >= LOCK_MAX_ATTEMPTS) {
+        fs.rmSync(tempPath, { force: true });
+        throw error;
+      }
+      sleepMs(LOCK_RETRY_MS);
+    }
+  }
+}
+
+/**
+ * Remove a lock whose holder died: `stop` kills a worker at any instant, and
+ * an orphaned lock would make every later command in the workspace time out.
+ */
+function reclaimOrphanedLock(lockPath) {
+  try {
+    const owner = fs.readFileSync(lockPath, "utf8");
+    const pid = Number(owner.split(" ")[0]) || null;
+    const ownerDead = pid !== null && !isPidAlive(pid);
+    const expired = Date.now() - fs.statSync(lockPath).mtimeMs > LOCK_STALE_MS;
+    // Read again: another waiter may have reclaimed it and taken a new lock.
+    if ((ownerDead || expired) && fs.readFileSync(lockPath, "utf8") === owner) {
+      fs.unlinkSync(lockPath);
+    }
+  } catch {
+    // Released, reclaimed or busy; the caller's next attempt decides.
+  }
 }
 
 /** Run `fn` while holding the workspace state lock. */
@@ -117,13 +162,15 @@ export function withStateLock(cwd, fn) {
     try {
       fd = fs.openSync(lockPath, "wx");
     } catch (error) {
-      if (error?.code === "EEXIST") {
+      if (error?.code === "EEXIST" || isWindowsBusy(error)) {
+        reclaimOrphanedLock(lockPath);
         sleepMs(LOCK_RETRY_MS);
         continue;
       }
       throw error;
     }
     try {
+      fs.writeSync(fd, `${process.pid} ${randomUUID()}`);
       return fn();
     } finally {
       try {
@@ -132,9 +179,10 @@ export function withStateLock(cwd, fn) {
         // fd already closed by a crash path; unlink below still releases.
       }
       try {
-        fs.unlinkSync(lockPath);
+        // Retries: Windows may briefly refuse while another process reads it.
+        fs.rmSync(lockPath, { force: true, maxRetries: 10, retryDelay: LOCK_RETRY_MS });
       } catch {
-        // Lock file already removed; the lock is released either way.
+        // Waiters reclaim what could not be removed.
       }
     }
   }

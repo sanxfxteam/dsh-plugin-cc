@@ -1,13 +1,23 @@
 /** Subprocess helpers: sync command runs, availability probes, tree kill. */
 
 import { execFileSync, spawnSync } from "node:child_process";
+import path from "node:path";
 import process from "node:process";
+
+import { resolveLaunch } from "./launch.mjs";
 
 /** Run a command synchronously; never throws, returns { status, stdout, stderr, error }. */
 export function runCommand(command, args = [], options = {}) {
-  const result = spawnSync(command, args, {
+  const env = options.env ?? process.env;
+  let launch;
+  try {
+    launch = resolveLaunch(command, args, { env, cwd: options.cwd });
+  } catch (error) {
+    return { status: 1, stdout: "", stderr: error.message, error };
+  }
+  const result = spawnSync(launch.command, launch.args, {
     cwd: options.cwd,
-    env: options.env ?? process.env,
+    env,
     input: options.input,
     encoding: "utf8",
     maxBuffer: options.maxBuffer ?? 16 * 1024 * 1024,
@@ -99,12 +109,21 @@ async function pollUntilDead(pids, deadlineMs, pollMs) {
 }
 
 /**
+ * Windows has no signals a child can handle: `taskkill /T /F` ends the tree
+ * at once. Only the root pid is reported, as taskkill's list is localized text.
+ */
+async function terminateWindowsTree(target, { pollMs, confirmMs }) {
+  const taskkill = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+  spawnSync(taskkill, ["/PID", String(target), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  return { pids: [target], survivors: await pollUntilDead([target], confirmMs, pollMs) };
+}
+
+/**
  * Terminate a process and its descendants: SIGTERM the whole set, then
  * SIGKILL whatever survives `graceMs`, and only resolve once the tree is
  * confirmed dead (or the confirm window expires). Callers are short-lived
  * CLI processes, so the escalation must complete before they exit — never
- * schedule it on an unref'd timer. POSIX-only (pgrep); Windows support is
- * deferred with the rest of the plugin.
+ * schedule it on an unref'd timer. Windows goes through taskkill instead.
  *
  * Returns { pids, survivors }: every pid signalled and whatever still
  * refused to die (normally empty; unkillable pids are the OS's problem).
@@ -113,6 +132,10 @@ export async function terminateProcessTree(pid, { graceMs = 2000, pollMs = 50, c
   const target = Number(pid);
   if (!Number.isFinite(target) || target <= 0) {
     return { pids: [], survivors: [] };
+  }
+
+  if (process.platform === "win32") {
+    return terminateWindowsTree(target, { pollMs, confirmMs: graceMs + confirmMs });
   }
 
   const pids = [...collectProcessTree(target)];

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { makeTempDir, withEnv } from "./helpers.mjs";
@@ -175,6 +175,31 @@ test("removeJobsBySession does not drop a concurrent writer's jobs", async () =>
 
     const survivors = listJobs(workspace).filter((job) => job.sessionId === "session-b");
     assert.equal(survivors.length, writerCount, "no concurrent writer job may be lost to the cleanup");
+  });
+});
+
+test("a state lock left by a killed process is reclaimed, a live one is not", async () => {
+  const dataDir = makeTempDir();
+  const workspace = makeTempDir("ws-lock-");
+  await withEnv({ CLAUDE_PLUGIN_DATA: dataDir }, () => {
+    upsertJob(workspace, makeJob("run-lock0"));
+    const lock = path.join(resolveStateDir(workspace), "state.json.lock");
+    const deadPid = spawnSync(process.execPath, ["-e", ""]).pid;
+
+    fs.writeFileSync(lock, `${deadPid} token`);
+    upsertJob(workspace, makeJob("run-lock1"));
+    assert.equal(fs.existsSync(lock), false, "released after use");
+
+    // Killed before it wrote its pid: only the age tells.
+    fs.writeFileSync(lock, "");
+    const old = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, old, old);
+    upsertJob(workspace, makeJob("run-lock2"));
+    assert.equal(listJobs(workspace).length, 3);
+
+    fs.writeFileSync(lock, `${process.pid} token`);
+    assert.throws(() => upsertJob(workspace, makeJob("run-lock3")), /Timed out acquiring state lock/);
+    assert.equal(fs.readFileSync(lock, "utf8"), `${process.pid} token`);
   });
 });
 

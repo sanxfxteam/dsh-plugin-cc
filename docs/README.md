@@ -11,6 +11,7 @@ This documentation set is layered for progressive disclosure: each layer answers
 | 0 | [../README.md](../README.md) | What is this, how do I install and invoke it? | commands or scope change |
 | 1 | [commands.md](commands.md) | Exact semantics and flags of every `/dsh:*` command | any user-visible behavior change |
 | 1 | [troubleshooting.md](troubleshooting.md) | How do I recover from setup or runtime failures? | diagnostics or recovery steps change |
+| 1 | [windows.md](windows.md) | What differs on Windows, and what does the sandbox not stop there? | anything Windows-specific changes |
 | 2 | [architecture.md](architecture.md) | How the bridge is built and why | drive paths, process model, or design decisions change |
 | 2 | [dsh-compat.md](dsh-compat.md) | Which DSH behaviors we depend on, verified against which version | **every dsh upgrade — re-verify first** |
 | 3 | [broker.md](broker.md) | Broker internals: wire protocol, lifecycle, failure modes | broker or SDK protocol changes |

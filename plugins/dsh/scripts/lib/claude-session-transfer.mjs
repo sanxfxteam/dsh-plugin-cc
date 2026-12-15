@@ -15,7 +15,7 @@ const DEFAULT_MAX_CHARS = 60_000;
 
 function claudeProjectDirFor(cwd) {
   // Claude Code stores transcripts under ~/.claude/projects/<munged-abs-path>/.
-  const munged = path.resolve(cwd).replace(/[/\\.]/g, "-");
+  const munged = path.resolve(cwd).replace(/[/\\.:]/g, "-");
   return path.join(os.homedir(), ".claude", "projects", munged);
 }
 

@@ -39,6 +39,7 @@ import {
   BROKER_BUSY_RPC_CODE,
   BROKER_STALE_SESSION_RPC_CODE,
   brokerRequest,
+  brokerSocketMayExist,
   DEFAULT_BROKER_RUN_TIMEOUT_MS
 } from "./lib/broker-client.mjs";
 import {
@@ -52,6 +53,7 @@ import {
   writeModeOverlay,
   writeUnattendedOverlay
 } from "./lib/dsh.mjs";
+import { resolveLaunch } from "./lib/launch.mjs";
 import { isPidAlive } from "./lib/process.mjs";
 
 const DEFAULT_PROVIDER = "deepseek-official";
@@ -107,7 +109,8 @@ class RuntimeClient {
     // Mode ownership belongs to the plugin's --mode; the bundles read this
     // env to flip Code Mode process-wide, so it must not leak through.
     delete env.DSH_TOOLS_MODE;
-    this.child = spawn(this.binary, args, {
+    const launch = resolveLaunch(this.binary, args, { env, cwd: this.cwd });
+    this.child = spawn(launch.command, launch.args, {
       cwd: this.cwd,
       env,
       stdio: ["pipe", "pipe", "pipe"],
@@ -360,15 +363,17 @@ async function main() {
   // still holds a dsh runtime with write access, and overwriting its pid file
   // would make it unreachable forever. Only a provably dead owner's socket
   // may be removed; the bind below is the final arbiter for ties.
-  if (fs.existsSync(socketPath)) {
+  if (brokerSocketMayExist(socketPath)) {
     const answered = await brokerRequest(socketPath, "status", {}, { timeoutMs: 1000 }).catch(() => null);
     if (answered) {
       process.stderr.write(`broker already running for this workspace (pid ${answered.pid}); exiting\n`);
       process.exit(1);
     }
+    // Windows: an unanswered pipe has no owner left, and a recorded pid may
+    // already belong to another program. The bind below decides.
     let recordedPid = null;
     try {
-      recordedPid = Number(fs.readFileSync(pidFile, "utf8").trim()) || null;
+      recordedPid = process.platform === "win32" ? null : Number(fs.readFileSync(pidFile, "utf8").trim()) || null;
     } catch {
       // No pid record — the socket has no provable owner.
     }
@@ -399,7 +404,7 @@ async function main() {
     binary: resolveDshBinary(),
     unattendedOverlay: writeUnattendedOverlay(stateDir, runtimePermissionMode),
     effortOverlay: writeModelOverlay(stateDir, { effort: runtimeEffort }),
-    modeOverlay: writeModeOverlay(stateDir, runtimeMode)
+    modeOverlay: writeModeOverlay(stateDir, runtimeMode, { permissionMode: runtimePermissionMode })
   });
 
   let activeRun = null;

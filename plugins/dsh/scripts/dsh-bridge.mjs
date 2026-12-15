@@ -74,6 +74,7 @@ import {
   buildSingleJobSnapshot,
   buildStatusSnapshot,
   filterJobsForSession,
+  reconcileJob,
   resolveCancelableJob,
   resolveResultJob,
   sortJobsNewestFirst
@@ -699,7 +700,7 @@ async function executeReviewRun(request) {
     prompt,
     permissionMode: "read-only",
     unattendedOverlay: writeUnattendedOverlay(resolveStateDir(request.cwd), "read-only"),
-    modeOverlay: writeModeOverlay(resolveStateDir(request.cwd), mode),
+    modeOverlay: writeModeOverlay(resolveStateDir(request.cwd), mode, { permissionMode: "read-only" }),
     modelOverlay,
     onProgress: request.onProgress
   });
@@ -771,7 +772,10 @@ function findLatestResumableTaskJob(jobs) {
 }
 
 async function resolveLatestDshSession(workspaceRoot, { excludeJobId = null } = {}) {
-  const jobs = sortJobsNewestFirst(listJobs(workspaceRoot)).filter((job) => job.id !== excludeJobId);
+  // Reconciled: a run whose processes were killed must not block resuming.
+  const jobs = sortJobsNewestFirst(listJobs(workspaceRoot))
+    .filter((job) => job.id !== excludeJobId)
+    .map(reconcileJob);
   const visible = filterJobsForCurrentClaudeSession(jobs);
   const active = visible.find((job) => job.jobClass === "task" && (job.status === "queued" || job.status === "running"));
   if (active) {
@@ -919,7 +923,7 @@ async function executeTaskRun(request) {
     prompt,
     permissionMode,
     unattendedOverlay: writeUnattendedOverlay(resolveStateDir(workspaceRoot), permissionMode),
-    modeOverlay: writeModeOverlay(resolveStateDir(workspaceRoot), mode),
+    modeOverlay: writeModeOverlay(resolveStateDir(workspaceRoot), mode, { permissionMode }),
     modelOverlay,
     onProgress: request.onProgress
   });
@@ -1053,6 +1057,15 @@ async function handleReviewCommand(argv, config) {
   await runForegroundCommand(job, (progress) => executeReviewRun({ ...request, onProgress: progress }), { json: options.json });
 }
 
+/** What dsh's Windows sandbox does not stop; see docs/windows.md. */
+function warnAboutWindowsWriteSandbox() {
+  if (process.platform === "win32") {
+    process.stderr.write(
+      "Warning: on Windows, a --write run cannot change files outside this repository, but its commands can delete them.\n"
+    );
+  }
+}
+
 async function handleRun(argv) {
   const { options, positionals } = parseCommandInput(argv, {
     valueOptions: ["model", "effort", "mode", "cwd", "prompt-file", "timeout-ms"],
@@ -1091,6 +1104,10 @@ async function handleRun(argv) {
   }
   if (resume && options.mode) {
     process.stderr.write("Warning: --mode is ignored on --resume; the broker keeps its startup mode.\n");
+  }
+
+  if (options.write) {
+    warnAboutWindowsWriteSandbox();
   }
 
   let resumeSessionId = null;
@@ -1194,6 +1211,9 @@ async function handleImport(argv) {
     WORKSPACE_ROOT: workspaceRoot
   });
 
+  if (options.write) {
+    warnAboutWindowsWriteSandbox();
+  }
   const importSessionId = mintBrokerSessionId();
   const job = createBridgeJob({
     prefix: "import",

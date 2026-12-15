@@ -3,9 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-import { makeTempDir, withEnv } from "./helpers.mjs";
+import { makeTempDir, WINDOWS, withEnv, writeLauncher } from "./helpers.mjs";
 
 import {
   buildHeadlessArgs,
@@ -31,7 +31,6 @@ import {
 } from "../plugins/dsh/scripts/lib/dsh.mjs";
 
 const FAKE_DSH = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-dsh-fixture.mjs");
-const FAKE_DSH_CMD = process.execPath; // run the fixture through node
 const BRIDGE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "plugins", "dsh", "scripts", "dsh-bridge.mjs");
 
 function fakeDshEnv(extra = {}) {
@@ -40,9 +39,7 @@ function fakeDshEnv(extra = {}) {
 }
 
 function writeFakeDshWrapper(dir) {
-  const wrapper = path.join(dir, "dsh");
-  fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${FAKE_DSH_CMD}" "${FAKE_DSH}" "$@"\n`, { mode: 0o755 });
-  return wrapper;
+  return writeLauncher(dir, "dsh", FAKE_DSH);
 }
 
 test("buildHeadlessArgs keeps launcher flags first and guards the task with --", () => {
@@ -133,16 +130,19 @@ test("mode overlay: standard is untouched, minimal disables two-tool, anchored-s
   assert.match(yaml, /persona: 'You are a helpful software engineer assistant\.'/);
   assert.match(yaml, /includeHarnessIdentity: false/);
   assert.match(yaml, /includeRuntimeContext: false/);
-  for (const id of MINIMAL_MODE_DISABLED_ROWS) {
+  // dsh-base mounts pwsh instead of bash on Windows; minimal keeps that one.
+  const shell = WINDOWS ? "pwsh" : "bash";
+  for (const id of MINIMAL_MODE_DISABLED_ROWS.filter((row) => row !== `tool-${shell}`)) {
     assert.match(yaml, new RegExp(`- id: ${id}\\n  disabled: true`), `row ${id} must be disabled`);
   }
   // The two tools minimal keeps must never end up in the disable list.
-  assert.doesNotMatch(yaml, /id: tool-bash\n  disabled: true/);
+  assert.ok(!yaml.includes(`id: tool-${shell}\n  disabled: true`));
+  assert.ok(yaml.includes(`bootstrapTools: [${shell}, str_replace_editor]`));
   assert.doesNotMatch(yaml, /id: tool-str-replace-editor\n/);
   // bash must not advertise run_in_background: job_output/job_kill are
   // disabled while the jobs SERVICE stays composed, so a background call
   // would spawn an orphan the model can neither read nor kill.
-  assert.match(yaml, /- id: tool-bash\n  config:\n    enableRunInBackground: false/);
+  assert.ok(yaml.includes(`- id: tool-${shell}\n  config:\n    enableRunInBackground: false`));
   // Complete persona is the shared bootstrap plugin (dsh-persona cannot mount).
   assert.match(yaml, /id: cc-tool-bootstrap/);
   assert.match(yaml, /promoteOn: either/);
@@ -160,6 +160,19 @@ test("mode overlay: standard is untouched, minimal disables two-tool, anchored-s
   assert.ok(fs.existsSync(path.join(dir, "overlays", "tool-bootstrap.mjs")));
   assert.ok(fs.existsSync(path.join(dir, "overlays", "request-snapshot.mjs")));
   assert.equal(writeModeOverlay(dir, "standard"), null);
+
+  // A Windows read-only run has no shell, so the model gets the read and search tools.
+  const readOnlyFile = writeModeOverlay(dir, "minimal", { permissionMode: "read-only" });
+  const readOnlyYaml = fs.readFileSync(readOnlyFile, "utf8");
+  if (WINDOWS) {
+    assert.notEqual(readOnlyFile, file);
+    assert.ok(readOnlyYaml.includes("bootstrapTools: [glob, grep, read]"));
+    assert.ok(readOnlyYaml.includes("id: tool-pwsh\n  disabled: true"));
+    assert.ok(!readOnlyYaml.includes("id: tool-fs-search\n  disabled: true"));
+    assert.ok(!readOnlyYaml.includes("id: tool-fs\n  disabled: true"));
+  } else {
+    assert.equal(readOnlyYaml, writtenMinimal);
+  }
 
   const anchoredYaml = buildModeOverlayYaml("anchored-standard", {
     bootstrapModulePath: "/tmp/overlays/tool-bootstrap.mjs"
@@ -182,7 +195,9 @@ test("mode overlay: standard is untouched, minimal disables two-tool, anchored-s
   assert.match(written, /tool-bootstrap\.mjs/);
   assert.match(written, /includeRuntimeContext: false/);
 
-  const copied = await import(pathToFileURL(path.join(dir, "overlays", "tool-bootstrap.mjs")).href);
+  // dsh import()s the row's name as written, so it must be importable here.
+  const rowName = /- id: cc-tool-bootstrap\n\s+name: '(.+)'/.exec(written)[1];
+  const copied = await import(rowName);
   assert.equal(copied.name, "dsh-plugin-cc-tool-bootstrap");
 });
 
@@ -238,6 +253,25 @@ test("runHeadlessAgent spawns the exact dsh invocation with the sandbox env", as
       assert.equal(record.env.DSH_PERMISSION_MODE, "workspace-write");
     }
   );
+});
+
+test("a prompt too long for a Windows command line travels in an overlay that is deleted", { skip: !WINDOWS && "Windows argv limit" }, async () => {
+  const dir = makeTempDir();
+  const wrapper = writeFakeDshWrapper(dir);
+  const recordFile = path.join(dir, "record.json");
+  const overlay = path.join(dir, "unattended.yml");
+  fs.writeFileSync(overlay, "");
+  const prompt = `${'+ "a": %PATH% \\ caf\u00e9 \u{1f600}\u0085\n'.repeat(8000)}end`;
+
+  await withEnv({ DSH_BINARY: wrapper, FAKE_DSH_RECORD_FILE: recordFile }, async () => {
+    const result = await runHeadlessAgent(dir, { prompt, unattendedOverlay: overlay });
+    assert.equal(result.status, 0, result.stderr);
+  });
+  const { lastPatch } = JSON.parse(fs.readFileSync(recordFile, "utf8"));
+  assert.match(lastPatch, /^- id: headless-runner$/m);
+  assert.match(lastPatch, /^[\x0a\x20-\x7e]*$/, "ASCII only");
+  assert.equal(JSON.parse(lastPatch.match(/task: (".*")/)[1]), prompt);
+  assert.deepEqual(fs.readdirSync(dir).filter((name) => name.startsWith("task-")), []);
 });
 
 test("bridge one-shot runs default to deepseek-v4-pro at effort max, overridable per run", () => {
@@ -301,7 +335,7 @@ test("bridge one-shot runs default to standard mode, switchable per run, env, an
   patches = readPatchYaml();
   assert.match(patches, /mode: minimal/);
   assert.match(patches, /persona: 'You are a helpful software engineer assistant\.'/);
-  assert.match(patches, /- id: tool-fs\n  disabled: true/);
+  assert.match(patches, /- id: tool-subagent\n  disabled: true/);
   assert.match(patches, /- id: tool-web\n  disabled: true/);
   assert.match(patches, /enableRunInBackground: false/);
   assert.match(patches, /id: cc-tool-bootstrap/);
@@ -474,6 +508,13 @@ test("the unattended overlay pairs approval never with a mode-matching preset", 
   // preset override DSH_PERMISSION_MODE.
   assert.match(buildUnattendedOverlayYaml("read-only"), /sandbox: 'read-only'/);
   assert.throws(() => buildUnattendedOverlayYaml("yolo"), /Unsupported permission mode/);
+
+  // Windows read-only: dsh's sandbox lets a command delete files, so no tool may run one.
+  const disabled = (mode, platform) =>
+    [...buildUnattendedOverlayYaml(mode, { platform }).matchAll(/- id: (\S+)\n  disabled: true/g)].map((match) => match[1]);
+  assert.deepEqual(disabled("read-only", "win32"), ["tool-pwsh", "tool-workflow"]);
+  assert.deepEqual(disabled("workspace-write", "win32"), []);
+  assert.deepEqual(disabled("read-only", "linux"), []);
 
   const dir = makeTempDir();
   const file = writeUnattendedOverlay(dir, "read-only");

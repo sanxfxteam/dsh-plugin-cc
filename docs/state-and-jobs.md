@@ -4,7 +4,9 @@ All durable bridge state lives under `$CLAUDE_PLUGIN_DATA/state/<slug>-<hash16(r
 
 ```
 state.json         job index (projection; bounded at 50, oldest pruned)
-state.json.lock    wx-created lock file guarding every read-modify-write
+state.json.lock    wx-created lock file guarding every read-modify-write; holds its
+                   owner's pid, and is reclaimed when that process is dead or the
+                   lock is older than 10 s
 jobs/<id>.json     full job record, incl. the queued run request for workers
 jobs/<id>.log      timestamped progress + outcome lines
 overlays/          generated per-run model overlays (--patch inputs)

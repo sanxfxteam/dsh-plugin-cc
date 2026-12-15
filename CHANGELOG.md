@@ -8,6 +8,21 @@ since the last bump indistinguishable to a user reading `/plugin` or filing a bu
 `tests/version.test.mjs` and the `version` CI job enforce it; there is no
 `Unreleased` section to accumulate in.
 
+## 2.1.0 (2026-12-14)
+
+Windows support, checked on Windows 11 against `@deepseek-ai/dsh@0.1.1-rc.2`. What works and what the sandbox does not stop there: [docs/windows.md](docs/windows.md).
+
+### Added
+
+- Every command runs on Windows. Programs start through `lib/launch.mjs`, which resolves npm and pnpm `.cmd` launchers without a shell; the broker listens on a named pipe; prompts too long for a Windows command line travel in a `--patch` file.
+- `/dsh:setup` on Windows installs the CLI with pnpm and pins the cordis libraries dsh was released with. Their 2026-12-12 releases stop dsh 0.1.1-rc.2 from starting.
+- Windows read-only runs have no PowerShell or workflow tool, because dsh's sandbox there lets a command delete files. `--write` runs keep both and print a warning.
+
+### Fixed
+
+- A process killed while it held the workspace state lock made every later command in that workspace fail with "Timed out acquiring state lock". The lock now records its owner, and a dead owner's lock is reclaimed.
+- `--resume` no longer refuses because of a killed run that is still recorded as running.
+
 ## 2.0.2 (2026-08-25)
 
 Pin bump to `@deepseek-ai/dsh@0.1.1-rc.2` and `@deepseek-ai/dsh-sdk-jsonrpc-server@0.1.1-rc.2`. Existing machines pick up the new CLI and `cc` profile plugins only after `/dsh:setup`; `/dsh:check` reports a stale pin as not ready until then. In-memory broker sessions do not survive a pin bump.
