@@ -8,6 +8,13 @@ since the last bump indistinguishable to a user reading `/plugin` or filing a bu
 `tests/version.test.mjs` and the `version` CI job enforce it; there is no
 `Unreleased` section to accumulate in.
 
+## 2.4.0 (2026-12-16)
+
+### Added
+
+- `/dsh:tail [run-id]` reads a run's dsh session log, live or finished: status, elapsed time, the last tool calls with their path, pattern or command and whether they failed, the latest thinking or text, and the final answer (`--lines N`, `--reasoning`, `--no-reasoning`, `--json`). `--follow` prints only what is new every 2 s and exits when the run ends. One-shot runs, which record no dsh session id, are linked to their session by start time and prompt; keys and `Authorization` headers are printed as `[redacted]`. Details: [docs/commands.md](docs/commands.md#dshtail--tail).
+- `/dsh:delegate`, `/dsh:run --background`, `/dsh:review --background` and the `dsh-delegate` agent start `tail <run-id> --follow` as a background task, so a running job can be watched in `/tasks`. `/dsh:runs` names `/dsh:tail` on its `Details:` line.
+
 ## 2.3.0 (2026-12-15)
 
 `--write` is file edits only, with no shell, on every platform. This copy differs from upstream on purpose: on Windows dsh's shell sandbox lets a command delete any file in the user's home folder and puts a permission entry on the whole repository. Details: [docs/windows.md](docs/windows.md#write-runs-have-no-shell).
@@ -24,8 +31,6 @@ since the last bump indistinguishable to a user reading `/plugin` or filing a bu
 - A write run is refused when the bridge state folder is in the temp folder or the workspace, both of which dsh's file tools may write.
 - A write run that changes `.git/hooks`, `.git/config`, a worktree's `.git` file or `.claude/` fails and names the files (`protectedChanges` in `--json`).
 - `scripts/probe-write-mode.ps1`: one real write run in a throwaway repository, checked with `icacls` and a victim folder, prints GO or NO-GO.
-- `/dsh:tail [run-id]` reads a run's dsh session log, live or finished: status, elapsed time, the last tool calls with their path, pattern or command and whether they failed, the latest thinking or text, and the final answer (`--lines N`, `--reasoning`, `--no-reasoning`, `--json`). `--follow` prints only what is new every 2 s and exits when the run ends. One-shot runs, which record no dsh session id, are linked to their session by start time and prompt; keys and `Authorization` headers are printed as `[redacted]`. Details: [docs/commands.md](docs/commands.md#dshtail--tail).
-- `/dsh:delegate`, `/dsh:run --background`, `/dsh:review --background` and the `dsh-delegate` agent start `tail <run-id> --follow` as a background task, so a running job can be watched in `/tasks`. `/dsh:runs` names `/dsh:tail` on its `Details:` line.
 
 ## 2.2.0 (2026-12-15)
 
