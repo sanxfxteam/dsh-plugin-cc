@@ -230,9 +230,10 @@ function assertBrokerModeMatches(status, requestedMode) {
 /**
  * Refuse a live broker that runs a model this copy no longer allows (one
  * started by an older plugin version with deepseek-v4-pro). Its model is
- * fixed at spawn; only an explicit restart changes it.
+ * fixed at spawn; only an explicit restart changes it. Checked on a start
+ * (ensureBroker) and on a resume, which skips ensureBroker.
  */
-function assertBrokerModelAllowed(status) {
+export function assertBrokerModelAllowed(status) {
   if (!status?.model || isAllowedModel(status.model)) {
     return;
   }

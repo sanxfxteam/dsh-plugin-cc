@@ -64,6 +64,7 @@ import {
   writeUnattendedOverlay
 } from "./lib/dsh.mjs";
 import {
+  assertBrokerModelAllowed,
   BROKER_STALE_SESSION_RPC_CODE,
   brokerRequest,
   DEFAULT_BROKER_RUN_TIMEOUT_MS,
@@ -901,6 +902,7 @@ async function assertResumableBrokerSession(workspaceRoot, { sessionId, generati
       `Cannot resume dsh session ${sessionId}: no live broker holds it (sessions are in-memory only and did not survive the broker exit). Start fresh with /dsh:run --session <task>.`
     );
   }
+  assertBrokerModelAllowed(status);
   if (!status.generation || status.generation !== generation) {
     throw new Error(
       `Cannot resume dsh session ${sessionId}: the DSH runtime restarted since that session was recorded, so its context is gone. Start fresh with /dsh:run --session <task>.`

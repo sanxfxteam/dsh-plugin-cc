@@ -8,6 +8,12 @@ since the last bump indistinguishable to a user reading `/plugin` or filing a bu
 `tests/version.test.mjs` and the `version` CI job enforce it; there is no
 `Unreleased` section to accumulate in.
 
+## 2.5.1 (2026-12-16)
+
+### Fixed
+
+- `/dsh:run --resume` also refuses a live broker that an older version started with a non-Flash model. 2.5.0 checked only when a session started, and a resume skips that check.
+
 ## 2.5.0 (2026-12-16)
 
 This copy runs Flash models only, unlike upstream (which defaults to `deepseek-v4-pro`).

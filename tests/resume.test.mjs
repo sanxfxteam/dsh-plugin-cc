@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { spawnSync } from "node:child_process";
+import net from "node:net";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { makeTempDir, withEnv, writeLauncher } from "./helpers.mjs";
@@ -12,6 +13,7 @@ import {
   brokerRequest,
   ensureBroker,
   getBrokerStatus,
+  resolveBrokerPaths,
   stopBroker
 } from "../plugins/dsh/scripts/lib/broker-client.mjs";
 import { listJobs, upsertJob } from "../plugins/dsh/scripts/lib/state.mjs";
@@ -128,6 +130,68 @@ test("broker rejects a run whose expectedGeneration is not the live one", async 
       );
     } finally {
       await stopBroker(workspace);
+    }
+  });
+});
+
+test("a live broker an older version started with Pro is refused on a new session and on a resume", async () => {
+  const dataDir = makeTempDir();
+  const workspace = makeTempDir("ws-pro-broker-");
+  const binDir = makeTempDir("bin-");
+  const wrapper = writeFakeRuntimeWrapper(binDir);
+  const env = { ...process.env, CLAUDE_PLUGIN_DATA: dataDir, DSH_BINARY: wrapper };
+  // Async: the stub broker below lives in this process and must keep answering.
+  const runBridge = (args) =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [BRIDGE, ...args], { env });
+      let output = "";
+      child.stdout.on("data", (chunk) => (output += chunk));
+      child.stderr.on("data", (chunk) => (output += chunk));
+      child.on("close", (status) => resolve({ status, output }));
+    });
+
+  await withEnv({ CLAUDE_PLUGIN_DATA: dataDir, DSH_BINARY: wrapper }, async () => {
+    // A stand-in for a 2.4.0 broker: answers status with model deepseek-v4-pro, fails any run.
+    const { socketPath, pidFile } = resolveBrokerPaths(workspace);
+    fs.mkdirSync(path.dirname(pidFile), { recursive: true });
+    fs.writeFileSync(pidFile, `${process.pid}\n`);
+    const runs = [];
+    const server = net.createServer((socket) => {
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk) => {
+        const { id, method } = JSON.parse(chunk.split("\n")[0]);
+        if (method === "run") {
+          runs.push(method);
+        }
+        const result = { model: "deepseek-v4-pro", mode: "standard", generation: "gen-1", permissionMode: "read-only", runtimeAlive: true, busy: false };
+        socket.end(`${JSON.stringify(method === "status" ? { id, result } : { id, error: { code: -1, message: "stub" } })}\n`);
+      });
+    });
+    await new Promise((resolve) => server.listen(socketPath, resolve));
+    try {
+      await assert.rejects(() => ensureBroker(workspace, { permissionMode: "read-only" }), /runs model deepseek-v4-pro.*\/dsh:stop --broker/s);
+
+      const fresh = await runBridge(["run", "hello", "--session", "--cwd", workspace]);
+      assert.notEqual(fresh.status, 0);
+      assert.match(fresh.output, /runs model deepseek-v4-pro/);
+
+      upsertJob(workspace, {
+        id: "run-old",
+        jobClass: "task",
+        kind: "task",
+        status: "completed",
+        dshSessionId: "cc-old",
+        dshSessionGeneration: "gen-1",
+        createdAt: new Date().toISOString(),
+        completedAt: new Date().toISOString()
+      });
+      const resumed = await runBridge(["run", "again", "--resume", "--cwd", workspace]);
+      assert.notEqual(resumed.status, 0);
+      assert.match(resumed.output, /runs model deepseek-v4-pro/);
+      assert.deepEqual(runs, [], "no turn reached the Pro broker");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      fs.rmSync(pidFile, { force: true });
     }
   });
 });
