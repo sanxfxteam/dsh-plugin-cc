@@ -277,17 +277,18 @@ test("a Pro model never starts a broker: ensureBroker and the daemon both refuse
       /Flash models only/
     );
     assert.equal(await getBrokerStatus(workspace), null);
-  });
 
-  const { socketPath } = resolveBrokerPaths(workspace);
-  const daemon = spawnSync(
-    process.execPath,
-    [BROKER_SCRIPT, "serve", "--cwd", workspace, "--state-dir", resolveStateDir(workspace), "--socket", socketPath, "--model", "deepseek-v4-pro"],
-    { env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir, DSH_BINARY: wrapper }, encoding: "utf8", timeout: 15_000 }
-  );
-  assert.notEqual(daemon.status, 0);
-  assert.match(daemon.stderr, /Flash models only/);
-  assert.equal(fs.existsSync(path.join(binDir, "runtime-argv.txt")), false, "the runtime never started");
+    // Paths resolved inside withEnv: outside it they would land in the caller's real plugin data folder.
+    const { socketPath } = resolveBrokerPaths(workspace);
+    const daemon = spawnSync(
+      process.execPath,
+      [BROKER_SCRIPT, "serve", "--cwd", workspace, "--state-dir", resolveStateDir(workspace), "--socket", socketPath, "--model", "deepseek-v4-pro"],
+      { env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir, DSH_BINARY: wrapper }, encoding: "utf8", timeout: 15_000 }
+    );
+    assert.notEqual(daemon.status, 0);
+    assert.match(daemon.stderr, /Flash models only/);
+    assert.equal(fs.existsSync(path.join(binDir, "runtime-argv.txt")), false, "the runtime never started");
+  });
 });
 
 test("daemon startup: dead-owner socket is taken over, live-owner socket is refused", async () => {
