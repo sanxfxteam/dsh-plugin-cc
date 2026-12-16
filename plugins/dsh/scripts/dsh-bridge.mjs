@@ -11,7 +11,7 @@
  *   (dsh-broker.mjs) holding one live `dsh --profile cc` SDK runtime —
  *   the only place DSH sessions can be continued.
  *
- * Job state lives under $CLAUDE_PLUGIN_DATA (see lib/state.mjs). Background
+ * Job state lives under the plugin data folder (lib/plugin-data.mjs, lib/state.mjs). Background
  * execution re-enters this script as a detached `run-worker`.
  */
 

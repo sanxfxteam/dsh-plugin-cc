@@ -21,7 +21,7 @@
 
 Fixtures: `fake-dsh-fixture.mjs` (records argv/env, prints canned output — point `DSH_BINARY` at a wrapper for it), `fake-sdk-runtime.mjs` (speaks the SDK wire protocol; prompt directives `hang` and `sleep:<ms>` drive timeout tests), `ensure-broker-child.mjs` and `session-cleanup-writer.mjs` (child processes for real cross-process races), `helpers.mjs` (temp dirs, env isolation).
 
-Tests set `CLAUDE_PLUGIN_DATA` to a per-test temp dir; never let a test touch the real state root.
+Tests set `CLAUDE_PLUGIN_DATA` to a per-test temp dir; never let a test touch the real state root. `tests/helpers.mjs` drops `DSH_CC_PLUGIN_DATA` on import, since it would win over that temp dir, and a test resolves state paths inside its `withEnv`.
 
 ## What automation deliberately does not cover
 

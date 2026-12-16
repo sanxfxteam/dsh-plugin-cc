@@ -46,7 +46,7 @@ Each of these is a design decision downstream of a verified DSH behavior (all pi
 
 - `dsh-bridge.mjs` runs per command invocation and exits. Foreground runs block until DSH finishes; `--background` writes the job record + queued request to disk and re-spawns itself detached as `run-worker`.
 - `dsh-broker.mjs` is spawned detached on first `--session`/`--resume`/`import` and survives Claude sessions. One broker per workspace state dir; one run in flight at a time (busy answers RPC code `-32001`).
-- The SessionStart hook exports `DSH_CC_SESSION_ID` and `DSH_CC_TRANSCRIPT_PATH` through `CLAUDE_ENV_FILE`; SessionEnd cancels the session's still-active jobs. Jobs are scoped per Claude session for listing but stored per workspace (see [state-and-jobs.md](state-and-jobs.md)).
+- The SessionStart hook exports `DSH_CC_SESSION_ID`, `DSH_CC_TRANSCRIPT_PATH` and `DSH_CC_PLUGIN_DATA` (its own `CLAUDE_PLUGIN_DATA`) through `CLAUDE_ENV_FILE`. It never exports `CLAUDE_PLUGIN_DATA`: every plugin's SessionStart exports land in one session file and the last wins, so the codex plugin's export would send the bridge to codex's folder (and ours would send codex to ours); SessionEnd cancels the session's still-active jobs. Jobs are scoped per Claude session for listing but stored per workspace (see [state-and-jobs.md](state-and-jobs.md)).
 
 ## Layering inside scripts/
 
@@ -56,6 +56,7 @@ Each of these is a design decision downstream of a verified DSH behavior (all pi
 - `lib/broker-client.mjs` — the only file that talks to the broker socket.
 - `lib/git.mjs`, `lib/claude-session-transfer.mjs` — context collection (git diffs, transcript digests).
 - `lib/state.mjs`, `lib/tracked-jobs.mjs`, `lib/job-control.mjs` — durable job state and lifecycle.
+- `lib/plugin-data.mjs` — the plugin data folder: `DSH_CC_PLUGIN_DATA`, else `CLAUDE_PLUGIN_DATA`.
 - `lib/render.mjs` — all user-facing text, except `tail`'s.
 - `lib/session-log.mjs` — reads dsh's session logs for `tail`: zstd frames, run → session link, the summary and its text, `--follow`, secret redaction.
 

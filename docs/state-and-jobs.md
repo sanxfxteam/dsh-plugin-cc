@@ -1,6 +1,6 @@
 # State and jobs
 
-All durable bridge state lives under `$CLAUDE_PLUGIN_DATA/state/<slug>-<hash16(realpath)>/` (fallback when unset: `<tmpdir>/dsh-cc-runs/...`). The directory is keyed by workspace root (git toplevel), so parallel repositories never share state. Layout:
+All durable bridge state lives under `<plugin data>/state/<slug>-<hash16(realpath)>/`, where `<plugin data>` is `$DSH_CC_PLUGIN_DATA` (exported by the session hook), else `$CLAUDE_PLUGIN_DATA` (fallback when neither is set: `<tmpdir>/dsh-cc-runs/...`). The directory is keyed by workspace root (git toplevel), so parallel repositories never share state. Layout:
 
 ```
 state.json         job index (projection; bounded at 50, oldest pruned)

@@ -3,8 +3,9 @@
  * Claude Code session lifecycle hook.
  *
  * SessionStart: exports the Claude session id, transcript path, and plugin
- * data dir into CLAUDE_ENV_FILE so later Bash tool calls (the bridge) see
- * them. SessionEnd: cancels this session's still-running bridge jobs and
+ * data dir (as DSH_CC_PLUGIN_DATA, never the CLAUDE_PLUGIN_DATA other
+ * plugins export too; see lib/plugin-data.mjs) into CLAUDE_ENV_FILE so
+ * later Bash tool calls (the bridge) see them. SessionEnd: cancels this session's still-running bridge jobs and
  * removes their records.
  */
 
@@ -16,8 +17,8 @@ import { claimJobTerminal, loadState, removeJobsBySession, resolveStateFile } fr
 import { TRANSCRIPT_PATH_ENV } from "./lib/claude-session-transfer.mjs";
 import { resolveJobKillTargets, SESSION_ID_ENV } from "./lib/tracked-jobs.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
+import { CLAUDE_PLUGIN_DATA_ENV, DSH_PLUGIN_DATA_ENV } from "./lib/plugin-data.mjs";
 
-const PLUGIN_DATA_ENV = "CLAUDE_PLUGIN_DATA";
 
 function readHookInput() {
   const raw = fs.readFileSync(0, "utf8").trim();
@@ -79,7 +80,8 @@ async function cleanupSessionJobs(cwd, sessionId) {
 function handleSessionStart(input) {
   appendEnvVar(SESSION_ID_ENV, input.session_id);
   appendEnvVar(TRANSCRIPT_PATH_ENV, input.transcript_path);
-  appendEnvVar(PLUGIN_DATA_ENV, process.env[PLUGIN_DATA_ENV]);
+  // This hook's own CLAUDE_PLUGIN_DATA is dsh's folder; the session-wide one may be another plugin's.
+  appendEnvVar(DSH_PLUGIN_DATA_ENV, process.env[CLAUDE_PLUGIN_DATA_ENV]);
 }
 
 async function handleSessionEnd(input) {

@@ -53,6 +53,7 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { readJsonFile } from "./fs.mjs";
+import { resolvePluginDataDir } from "./plugin-data.mjs";
 import { formatWindowsWrapper, resolveLaunch } from "./launch.mjs";
 import { copyLockFiles, lockFailureHint, pnpmWorkspaceYaml } from "./locks.mjs";
 import { binaryAvailable, runCommand } from "./process.mjs";
@@ -63,7 +64,6 @@ export const DEFAULT_CONTINUE_PROMPT =
 
 const DEFAULT_BINARY = "dsh";
 const BINARY_ENV = "DSH_BINARY";
-const PLUGIN_DATA_ENV = "CLAUDE_PLUGIN_DATA";
 const PERMISSION_MODE_ENV = "DSH_PERMISSION_MODE";
 const VALID_PERMISSION_MODES = new Set(["read-only", "workspace-write", "danger-full-access"]);
 const VALID_EFFORTS = new Set(["low", "high", "max"]);
@@ -175,13 +175,13 @@ export function pinnedSdkServerInstallSpecs() {
 /**
  * Machine-level plugin config (not workspace state): the persisted dsh
  * binary and install source written by `/dsh:setup`. Lives at
- * `$CLAUDE_PLUGIN_DATA/config.json`, falling back to
+ * `<plugin data>/config.json` (lib/plugin-data.mjs), falling back to
  * `~/.config/dsh-plugin-cc/config.json` outside Claude Code.
  */
 export function resolvePluginConfigFile(env = process.env) {
-  const dataDir = env?.[PLUGIN_DATA_ENV];
-  if (dataDir && String(dataDir).trim()) {
-    return path.join(String(dataDir).trim(), "config.json");
+  const dataDir = resolvePluginDataDir(env);
+  if (dataDir) {
+    return path.join(dataDir, "config.json");
   }
   return path.join(os.homedir(), ".config", "dsh-plugin-cc", "config.json");
 }

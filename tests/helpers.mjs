@@ -8,6 +8,10 @@ import { formatWindowsWrapper } from "../plugins/dsh/scripts/lib/launch.mjs";
 
 export const WINDOWS = process.platform === "win32";
 
+// Run from a Claude Code session, DSH_CC_PLUGIN_DATA names the real data folder and wins over
+// the per-test CLAUDE_PLUGIN_DATA: drop it before any test or child process reads it.
+delete process.env.DSH_CC_PLUGIN_DATA;
+
 /** Write an executable `<dir>/<name>` running a node script (a `.cmd` on Windows); returns its path. */
 export function writeLauncher(dir, name, script) {
   const file = path.join(dir, WINDOWS ? `${name}.cmd` : name);

@@ -70,12 +70,12 @@ export function assertWriteRunAllowed({ workspaceRoot, stateDir, broker = null, 
   }
   if (stateDir && isPathInside(stateDir, tmpDir)) {
     throw new Error(
-      `--write is refused: the bridge's state folder (${stateDir}) is inside the temp folder (${tmpDir}), which dsh's file tools may write, and the run's settings live there. Run it from Claude Code, which sets CLAUDE_PLUGIN_DATA, or set CLAUDE_PLUGIN_DATA to a folder outside the temp folder.`
+      `--write is refused: the bridge's state folder (${stateDir}) is inside the temp folder (${tmpDir}), which dsh's file tools may write, and the run's settings live there. Run it from Claude Code, which sets DSH_CC_PLUGIN_DATA, or set DSH_CC_PLUGIN_DATA to a folder outside the temp folder.`
     );
   }
   if (stateDir && workspaceRoot && isPathInside(stateDir, workspaceRoot)) {
     throw new Error(
-      `--write is refused: the bridge's state folder (${stateDir}) is inside the workspace (${workspaceRoot}), which dsh's file tools may write, and the run's settings live there. Set CLAUDE_PLUGIN_DATA to a folder outside the workspace.`
+      `--write is refused: the bridge's state folder (${stateDir}) is inside the workspace (${workspaceRoot}), which dsh's file tools may write, and the run's settings live there. Set DSH_CC_PLUGIN_DATA to a folder outside the workspace.`
     );
   }
 }

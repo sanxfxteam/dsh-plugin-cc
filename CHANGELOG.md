@@ -8,6 +8,12 @@ since the last bump indistinguishable to a user reading `/plugin` or filing a bu
 `tests/version.test.mjs` and the `version` CI job enforce it; there is no
 `Unreleased` section to accumulate in.
 
+## 2.5.2 (2026-12-16)
+
+### Fixed
+
+- The bridge could use another plugin's data folder. Every plugin's SessionStart exports go into one session file and the last one wins, and the codex plugin exports `CLAUDE_PLUGIN_DATA` too: `/dsh:*` commands then looked for dsh's install, config and job state in codex's folder (`/dsh:check`: `spawnSync dsh ENOENT`) and shared its `state/`. The session hook now exports `DSH_CC_PLUGIN_DATA` and no longer exports `CLAUDE_PLUGIN_DATA` (so it never redirects codex either); the bridge reads `DSH_CC_PLUGIN_DATA` first, then `CLAUDE_PLUGIN_DATA`. Takes effect in a new session.
+
 ## 2.5.1 (2026-12-16)
 
 ### Fixed

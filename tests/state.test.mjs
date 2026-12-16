@@ -19,8 +19,11 @@ import {
   upsertJob,
   writeJobFile
 } from "../plugins/dsh/scripts/lib/state.mjs";
+import { resolvePluginDataDir } from "../plugins/dsh/scripts/lib/plugin-data.mjs";
+import { resolvePluginConfigFile } from "../plugins/dsh/scripts/lib/dsh.mjs";
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const HOOK = path.join(TESTS_DIR, "..", "plugins", "dsh", "scripts", "session-lifecycle-hook.mjs");
 
 function makeJob(id, status = "running") {
   return {
@@ -43,6 +46,38 @@ test("resolveStateDir scopes by workspace under CLAUDE_PLUGIN_DATA", async () =>
     assert.notEqual(dirA, dirB);
     assert.equal(dirA, resolveStateDir(workspaceA), "stable across calls");
   });
+});
+
+test("DSH_CC_PLUGIN_DATA wins over a CLAUDE_PLUGIN_DATA another plugin exported", async () => {
+  const dshData = makeTempDir("dsh-data-");
+  const otherData = makeTempDir("codex-data-");
+  const workspace = makeTempDir("ws-");
+  await withEnv({ DSH_CC_PLUGIN_DATA: dshData, CLAUDE_PLUGIN_DATA: otherData }, () => {
+    assert.equal(resolvePluginDataDir(), dshData);
+    assert.ok(resolveStateDir(workspace).startsWith(path.join(dshData, "state")));
+    assert.equal(resolvePluginConfigFile(), path.join(dshData, "config.json"));
+  });
+  await withEnv({ DSH_CC_PLUGIN_DATA: "  ", CLAUDE_PLUGIN_DATA: otherData }, () => {
+    assert.equal(resolvePluginDataDir(), otherData, "falls back to CLAUDE_PLUGIN_DATA outside a session");
+  });
+  assert.equal(resolvePluginDataDir({}), null);
+});
+
+test("the SessionStart hook exports DSH_CC_PLUGIN_DATA and leaves the shared CLAUDE_PLUGIN_DATA alone", () => {
+  const dir = makeTempDir();
+  const envFile = path.join(dir, "env.sh");
+  const dshData = path.join(dir, "dsh-shiva-tools");
+  const result = spawnSync(process.execPath, [HOOK, "SessionStart"], {
+    input: JSON.stringify({ session_id: "s-1", transcript_path: path.join(dir, "t.jsonl") }),
+    encoding: "utf8",
+    env: { ...process.env, CLAUDE_ENV_FILE: envFile, CLAUDE_PLUGIN_DATA: dshData },
+    timeout: 15_000
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const exported = fs.readFileSync(envFile, "utf8");
+  assert.ok(exported.includes(`export DSH_CC_PLUGIN_DATA='${dshData}'`), exported);
+  assert.doesNotMatch(exported, /export CLAUDE_PLUGIN_DATA=/);
+  assert.match(exported, /export DSH_CC_SESSION_ID='s-1'/);
 });
 
 test("upsertJob indexes newest first and job files round-trip", async () => {

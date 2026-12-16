@@ -34,7 +34,7 @@ In this copy `--write` is file edits only, on every platform, and differs from u
 
 - Write runs are on by default. A team can turn them off for a repository: set `"DSH_CC_NO_WRITE": "1"` in the `env` of its `.claude/settings.json`, and every `--write` (including `/dsh:delegate`'s) is refused before anything starts.
 - One-shot only: `--write` with `--session`, `--resume` or `import` is refused, because a dsh session keeps the permissions it started with. A session run is also refused while a broker started with write access by an older version is live (`/dsh:stop --broker`).
-- Refused when the bridge state folder (`$CLAUDE_PLUGIN_DATA/state`, or the temp-folder fallback) is in the temp folder or the workspace: dsh's file tools may write both, and the run's overlays live there.
+- Refused when the bridge state folder (`<plugin data>/state` from `$DSH_CC_PLUGIN_DATA` or `$CLAUDE_PLUGIN_DATA`, or the temp-folder fallback) is in the temp folder or the workspace: dsh's file tools may write both, and the run's overlays live there.
 - After the run the bridge compares `.git/hooks`, `.git/config`, a worktree's `.git` file and `.claude/` with what they were before; any change fails the run and names the files.
 - To check a machine: `scripts/probe-write-mode.ps1` runs one write run in a throwaway repository and reports GO or NO-GO (see the script header).
 
