@@ -43,12 +43,12 @@ import {
   DEFAULT_BROKER_RUN_TIMEOUT_MS
 } from "./lib/broker-client.mjs";
 import {
-  DEFAULT_MODEL,
   DEFAULT_REASONING_EFFORT,
   normalizePermissionMode,
   normalizeReasoningEffort,
   resolveDshBinary,
   resolveMode,
+  resolveModel,
   writeModelOverlay,
   writeModeOverlay,
   writeUnattendedOverlay
@@ -397,7 +397,7 @@ async function main() {
   const runtime = new RuntimeClient({
     cwd,
     provider: options.provider || process.env.DSH_CC_PROVIDER || DEFAULT_PROVIDER,
-    model: options.model || process.env.DSH_CC_MODEL || DEFAULT_MODEL,
+    model: resolveModel(options.model || process.env.DSH_CC_MODEL),
     effort: runtimeEffort,
     mode: runtimeMode,
     permissionMode: runtimePermissionMode,

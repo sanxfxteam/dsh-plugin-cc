@@ -40,7 +40,7 @@ Readiness probe: node, the `dsh` binary (resolution: `DSH_BINARY` env → persis
 | free text | review/critique focus |
 | `--base <ref>` | branch review against this ref (default: detected origin HEAD / main / master) |
 | `--scope auto\|working-tree\|branch` | target selection; `auto` prefers a dirty working tree |
-| `--model <name>`, `--effort low\|high\|max` | per-run model overlay (default `max`; `low` is in the official schema). A vision id such as `deepseek-v4-flash-vision-exp` does not receive Claude chat images — this plugin sends text only |
+| `--model <name>`, `--effort low\|high\|max` | per-run model overlay (model default `deepseek-v4-flash`; only ids with a `flash` segment are accepted, `deepseek-v4-pro` is refused; effort default `max`; `low` is in the official schema). A vision id such as `deepseek-v4-flash-vision-exp` does not receive Claude chat images — this plugin sends text only |
 | `--mode minimal\|standard\|anchored-standard` | per-run agent mode (default `standard`; see "Agent mode") |
 | `--background` | queue and return a run id; `--wait` forces foreground |
 

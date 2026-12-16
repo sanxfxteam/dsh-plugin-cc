@@ -85,12 +85,34 @@ export const DEFAULT_MODE = "standard";
 
 /**
  * Plugin-wide default model selection, applied whenever a run does not pass
- * --model/--effort explicitly. Deliberately different from the dsh-base
- * defaults (deepseek-v4-flash, no forced effort), so every bridge run and
- * broker spawn must apply these rather than fall through to the base bundle.
+ * --model/--effort explicitly. Every bridge run and broker spawn applies
+ * these rather than fall through to the base bundle (which forces no effort).
  */
-export const DEFAULT_MODEL = "deepseek-v4-pro";
+export const DEFAULT_MODEL = "deepseek-v4-flash";
 export const DEFAULT_REASONING_EFFORT = "max";
+
+/** This copy runs Flash models only: an id must carry a `flash` segment. */
+const FLASH_MODEL_PATTERN = /(^|[-_./])flash($|[-_./])/i;
+
+/** True when this copy may run the model id. */
+export function isAllowedModel(model) {
+  return FLASH_MODEL_PATTERN.test(String(model ?? "").trim());
+}
+
+/**
+ * The model a run uses: the default when none is given, otherwise the given
+ * id if it is a Flash model. Any other id (deepseek-v4-pro included) throws.
+ */
+export function resolveModel(model) {
+  const id = model == null ? "" : String(model).trim();
+  if (!id) {
+    return DEFAULT_MODEL;
+  }
+  if (!isAllowedModel(id)) {
+    throw new Error(`Model "${id}" is refused: this plugin runs Flash models only (default ${DEFAULT_MODEL}).`);
+  }
+  return id;
+}
 
 /** Expected package name of the harness CLI (npm and source checkout). */
 export const HARNESS_CLI_PACKAGE = "@deepseek-ai/dsh";

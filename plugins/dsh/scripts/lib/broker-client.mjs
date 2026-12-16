@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { isAllowedModel, resolveModel } from "./dsh.mjs";
 import { readJsonFile } from "./fs.mjs";
 import { isPidAlive, terminateProcessTree } from "./process.mjs";
 import { resolveBrokerDir, resolveBrokerSocketPath, resolveStateDir } from "./state.mjs";
@@ -227,6 +228,20 @@ function assertBrokerModeMatches(status, requestedMode) {
 }
 
 /**
+ * Refuse a live broker that runs a model this copy no longer allows (one
+ * started by an older plugin version with deepseek-v4-pro). Its model is
+ * fixed at spawn; only an explicit restart changes it.
+ */
+function assertBrokerModelAllowed(status) {
+  if (!status?.model || isAllowedModel(status.model)) {
+    return;
+  }
+  throw new Error(
+    `The live DSH broker runs model ${status.model}, and this plugin runs Flash models only. Run /dsh:stop --broker (its in-memory sessions are lost), then rerun.`
+  );
+}
+
+/**
  * Ensure a live broker for the workspace; spawns a detached one when needed.
  * Returns the socket path. A live broker must match the requested mode —
  * see assertBrokerModeMatches.
@@ -242,11 +257,14 @@ export async function ensureBroker(
 ) {
   const { socketPath, startLockFile } = resolveBrokerPaths(workspaceRoot);
   const deadline = Date.now() + START_WAIT_MS;
+  // Refuse a blocked model here, not in the daemon, where it would only show as a timeout.
+  const spawnModel = resolveModel(model || process.env.DSH_CC_MODEL);
 
   while (Date.now() < deadline) {
     const liveStatus = await getBrokerStatus(workspaceRoot);
     if (liveStatus) {
       assertBrokerModeMatches(liveStatus, mode);
+      assertBrokerModelAllowed(liveStatus);
       return socketPath;
     }
     if (!tryAcquireStartLock(startLockFile)) {
@@ -269,9 +287,10 @@ export async function ensureBroker(
       const racedStatus = await getBrokerStatus(workspaceRoot);
       if (racedStatus) {
         assertBrokerModeMatches(racedStatus, mode);
+        assertBrokerModelAllowed(racedStatus);
         return socketPath;
       }
-      spawnBrokerDaemon(workspaceRoot, { socketPath, permissionMode, provider, model, mode });
+      spawnBrokerDaemon(workspaceRoot, { socketPath, permissionMode, provider, model: spawnModel, mode });
       while (Date.now() < deadline) {
         if (await getBrokerStatus(workspaceRoot)) {
           return socketPath;

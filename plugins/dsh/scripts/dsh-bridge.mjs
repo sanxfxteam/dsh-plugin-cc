@@ -28,7 +28,6 @@ import { collectReviewContext, ensureGitRepository, resolveReviewTarget } from "
 import {
   buildReviewPrompt,
   DEFAULT_CONTINUE_PROMPT,
-  DEFAULT_MODEL,
   DEFAULT_REASONING_EFFORT,
   describeDshBinary,
   getDshAuthStatus,
@@ -46,6 +45,7 @@ import {
   normalizeReasoningEffort,
   parseStructuredOutput,
   resolveMode,
+  resolveModel,
   pinnedSdkServerInstallSpecs,
   probeProfile,
   readPluginConfig,
@@ -789,7 +789,7 @@ async function executeReviewRun(request) {
   }
 
   const modelOverlay = writeModelOverlay(resolveStateDir(request.cwd), {
-    model: request.model ?? DEFAULT_MODEL,
+    model: resolveModel(request.model),
     effort: request.effort ?? DEFAULT_REASONING_EFFORT
   });
   // Queued job files from pre-mode plugin versions carry no mode; resolve
@@ -1034,7 +1034,7 @@ async function executeTaskRun(request) {
     throw new Error("Provide a prompt, a prompt file, piped stdin, or use --resume.");
   }
   const modelOverlay = writeModelOverlay(resolveStateDir(workspaceRoot), {
-    model: request.model ?? DEFAULT_MODEL,
+    model: resolveModel(request.model),
     effort: request.effort ?? DEFAULT_REASONING_EFFORT
   });
   const protectedBefore = write ? snapshotProtectedPaths(workspaceRoot) : null;
@@ -1156,7 +1156,7 @@ async function handleReviewCommand(argv, config) {
   });
   const cwd = resolveCommandCwd(options);
   const workspaceRoot = resolveWorkspaceRoot(cwd);
-  const model = options.model ? String(options.model).trim() : null;
+  const model = options.model ? resolveModel(options.model) : null;
   const effort = normalizeReasoningEffort(options.effort);
   const mode = resolveMode({ flag: options.mode ?? null });
   const focusText = positionals.join(" ").trim();
@@ -1210,7 +1210,7 @@ async function handleRun(argv) {
   });
   const cwd = resolveCommandCwd(options);
   const workspaceRoot = resolveWorkspaceRoot(cwd);
-  const model = options.model ? String(options.model).trim() : null;
+  const model = options.model ? resolveModel(options.model) : null;
   const effort = normalizeReasoningEffort(options.effort);
   const mode = resolveMode({ flag: options.mode ?? null });
 

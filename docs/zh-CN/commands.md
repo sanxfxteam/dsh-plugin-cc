@@ -42,7 +42,7 @@ JSON payload 携带 `agentMode`（broker 承载的运行上报 broker 实际组�
 | 自由文本 | 审查或评审重点 |
 | `--base <ref>` | 相对指定 ref 审查分支；默认自动检测远端 HEAD、`main` 或 `master` |
 | `--scope auto\|working-tree\|branch` | 目标范围；`auto` 优先审查未提交改动 |
-| `--model <name>`、`--effort low\|high\|max` | 本次运行的模型配置（默认 `max`；官方 schema 现已承认 `low`）。`deepseek-v4-flash-vision-exp` 这类视觉 id **不会**收到 Claude 对话里的图片——本插件只发文本 |
+| `--model <name>`、`--effort low\|high\|max` | 本次运行的模型配置（模型默认 `deepseek-v4-flash`，只接受带 `flash` 段的 id，`deepseek-v4-pro` 会被拒绝；effort 默认 `max`；官方 schema 现已承认 `low`）。`deepseek-v4-flash-vision-exp` 这类视觉 id **不会**收到 Claude 对话里的图片——本插件只发文本 |
 | `--mode minimal\|standard\|anchored-standard` | 本次运行的 Agent 模式（默认 `standard`；见上文「Agent 模式」） |
 | `--background` | 后台排队并返回 run ID；`--wait` 强制前台等待 |
 

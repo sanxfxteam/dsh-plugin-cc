@@ -23,6 +23,7 @@ import {
   parseStructuredOutput,
   resolveDshBinary,
   resolveMode,
+  resolveModel,
   runHeadlessAgent,
   SUPPORTED_MODES,
   writePluginConfig,
@@ -274,7 +275,17 @@ test("a prompt too long for a Windows command line travels in an overlay that is
   assert.deepEqual(fs.readdirSync(dir).filter((name) => name.startsWith("task-")), []);
 });
 
-test("bridge one-shot runs default to deepseek-v4-pro at effort max, overridable per run", () => {
+test("resolveModel defaults to Flash, keeps Flash ids and refuses every other model", () => {
+  assert.equal(resolveModel(null), "deepseek-v4-flash");
+  assert.equal(resolveModel("  "), "deepseek-v4-flash");
+  assert.equal(resolveModel(" deepseek-v4-flash "), "deepseek-v4-flash");
+  assert.equal(resolveModel("deepseek-v4-flash-vision-exp"), "deepseek-v4-flash-vision-exp");
+  for (const blocked of ["deepseek-v4-pro", "DeepSeek-V4-Pro", "deepseek-v5-pro", "deepseek-chat", "flashy-pro"]) {
+    assert.throws(() => resolveModel(blocked), /Flash models only/, blocked);
+  }
+});
+
+test("bridge one-shot runs default to deepseek-v4-flash at effort max; a Pro model is refused before dsh runs", () => {
   const dir = makeTempDir();
   const workspace = makeTempDir("ws-model-defaults-");
   const wrapper = writeFakeDshWrapper(dir);
@@ -293,15 +304,27 @@ test("bridge one-shot runs default to deepseek-v4-pro at effort max, overridable
   const defaulted = runBridge(["run", "task", "--cwd", workspace]);
   assert.equal(defaulted.status, 0, defaulted.stderr);
   let patches = readPatchYaml();
-  assert.match(patches, /model: 'deepseek-v4-pro'/);
+  assert.match(patches, /model: 'deepseek-v4-flash'/);
   assert.match(patches, /reasoningEffort: 'max'/);
 
-  const overridden = runBridge(["run", "task", "--model", "deepseek-v4-flash", "--effort", "low", "--cwd", workspace]);
+  const overridden = runBridge(["run", "task", "--model", "deepseek-v4-flash-vision-exp", "--effort", "low", "--cwd", workspace]);
   assert.equal(overridden.status, 0, overridden.stderr);
   patches = readPatchYaml();
-  assert.match(patches, /model: 'deepseek-v4-flash'/);
+  assert.match(patches, /model: 'deepseek-v4-flash-vision-exp'/);
   assert.match(patches, /reasoningEffort: 'low'/);
-  assert.doesNotMatch(patches, /deepseek-v4-pro/);
+
+  fs.rmSync(recordFile);
+  for (const args of [
+    ["run", "task", "--model", "deepseek-v4-pro", "--cwd", workspace],
+    ["run", "task", "--background", "--model", "deepseek-v4-pro", "--cwd", workspace],
+    ["review", "--model", "deepseek-v4-pro", "--cwd", workspace],
+    ["critique", "--model", "deepseek-v4-pro", "--cwd", workspace]
+  ]) {
+    const refused = runBridge(args);
+    assert.notEqual(refused.status, 0, args.join(" "));
+    assert.match(refused.stderr, /deepseek-v4-pro.*Flash models only/, args.join(" "));
+  }
+  assert.equal(fs.existsSync(recordFile), false, "dsh never ran for a refused model");
 });
 
 test("DSH_CC_NO_WRITE refuses --write before any job or dsh run, and leaves read-only runs alone", () => {

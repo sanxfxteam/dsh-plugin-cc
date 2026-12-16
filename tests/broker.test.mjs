@@ -83,7 +83,7 @@ test("broker multi-turn: session continuity, status, and shutdown", async () => 
     assert.equal(status.runtimeAlive, true);
     assert.equal(status.busy, false);
     assert.equal(status.lastSessionId, fresh.sessionId);
-    assert.equal(status.model, "deepseek-v4-pro", "broker sessions default to the plugin model");
+    assert.equal(status.model, "deepseek-v4-flash", "broker sessions default to the plugin model");
     assert.equal(status.effort, "max", "broker sessions default to the plugin reasoning effort");
     assert.equal(status.mode, "standard", "broker sessions default to the plugin agent mode");
 
@@ -262,6 +262,32 @@ test("ensureBroker reclaims a stale start lock", async () => {
       await stopBroker(workspace);
     }
   });
+});
+
+test("a Pro model never starts a broker: ensureBroker and the daemon both refuse it", async () => {
+  const dataDir = makeTempDir();
+  const workspace = makeTempDir("ws-broker-pro-");
+  const binDir = makeTempDir("bin-");
+  const wrapper = writeFakeRuntimeWrapper(binDir);
+
+  await withEnv({ CLAUDE_PLUGIN_DATA: dataDir, DSH_BINARY: wrapper, DSH_CC_MODEL: "deepseek-v4-pro" }, async () => {
+    await assert.rejects(() => ensureBroker(workspace, { permissionMode: "read-only" }), /Flash models only/);
+    await assert.rejects(
+      () => ensureBroker(workspace, { permissionMode: "read-only", model: "deepseek-v4-pro" }),
+      /Flash models only/
+    );
+    assert.equal(await getBrokerStatus(workspace), null);
+  });
+
+  const { socketPath } = resolveBrokerPaths(workspace);
+  const daemon = spawnSync(
+    process.execPath,
+    [BROKER_SCRIPT, "serve", "--cwd", workspace, "--state-dir", resolveStateDir(workspace), "--socket", socketPath, "--model", "deepseek-v4-pro"],
+    { env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir, DSH_BINARY: wrapper }, encoding: "utf8", timeout: 15_000 }
+  );
+  assert.notEqual(daemon.status, 0);
+  assert.match(daemon.stderr, /Flash models only/);
+  assert.equal(fs.existsSync(path.join(binDir, "runtime-argv.txt")), false, "the runtime never started");
 });
 
 test("daemon startup: dead-owner socket is taken over, live-owner socket is refused", async () => {

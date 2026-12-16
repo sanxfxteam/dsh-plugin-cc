@@ -79,6 +79,7 @@ broker（`--session` / `--resume` / `/dsh:import`）沿用启动时的模式。�
 - `/dsh:import` 是压缩文本摘要，不是原生历史回放。非文本的 Claude 块（含图片）会被丢弃。
 - 视觉理解留在 Claude 侧。Slash 的 `$ARGUMENTS` 是文本；本插件不会把粘贴的图片转发给 DSH。`--model deepseek-v4-flash-vision-exp` 只改模型 id。没有 `--image` 参数。原生 DSH 视觉属于 `dsh web` / TUI。`standard` 下 DSH 可能对仓库文件调用 `read_image`——那不是把 Claude 对话图片交给 DSH 的产品路径。
 - `--write` 只编辑文件，在所有平台上都没有 shell：dsh 只修改仓库内的文件，构建、测试和 git 由 Claude 完成。写入运行只能一次性执行。这与上游有意不同，详见 [docs/windows.md](docs/windows.md#write-runs-have-no-shell)（英文）。在 Windows 上只读运行同样没有 shell。
+- 只用 Flash 模型：默认 `deepseek-v4-flash`；`--model` 或 `DSH_CC_MODEL` 若给出不带 `flash` 段的 id（包括 `deepseek-v4-pro`），会在 dsh 启动前被拒绝。这与上游有意不同。
 
 ## 社区与支持
 

@@ -8,6 +8,16 @@ since the last bump indistinguishable to a user reading `/plugin` or filing a bu
 `tests/version.test.mjs` and the `version` CI job enforce it; there is no
 `Unreleased` section to accumulate in.
 
+## 2.5.0 (2026-12-16)
+
+This copy runs Flash models only, unlike upstream (which defaults to `deepseek-v4-pro`).
+
+### Changed
+
+- Runs without `--model` use `deepseek-v4-flash`, still at reasoning effort `max`: one-shot runs, reviews, critiques and broker sessions.
+- `--model` and `DSH_CC_MODEL` accept only ids with a `flash` segment (`deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`). Any other id, `deepseek-v4-pro` included, is refused before dsh starts, and the broker daemon refuses it too.
+- A live broker that an older version started with a non-Flash model is refused: `/dsh:stop --broker`, then rerun.
+
 ## 2.4.0 (2026-12-16)
 
 ### Added
