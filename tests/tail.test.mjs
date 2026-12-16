@@ -371,3 +371,15 @@ test("bridge tail prints the summary, --json, and --follow exits on a finished r
   assert.equal(follow.status, 0, follow.stderr);
   assert.match(follow.stdout, /Run finished \(completed/);
 });
+
+test("the docs that start background runs start a read-only tail --follow for /tasks", () => {
+  const plugin = path.join(TESTS_DIR, "..", "plugins", "dsh");
+  for (const relative of ["commands/run.md", "commands/review.md", "commands/delegate.md", "agents/dsh-delegate.md", "skills/dsh-delegate-runtime/SKILL.md"]) {
+    const text = fs.readFileSync(path.join(plugin, relative), "utf8");
+    assert.match(text, /tail <run-id> --follow --no-reasoning/, `${relative} starts the follow`);
+    assert.match(text, /run_in_background/, `${relative} starts it in the background`);
+    assert.match(text, /dsh <run-id> log/, `${relative} names the task after the run`);
+  }
+  assert.match(fs.readFileSync(path.join(plugin, "agents", "dsh-delegate.md"), "utf8"), /^color: \w+$/m);
+  assert.match(fs.readFileSync(path.join(TESTS_DIR, "..", "README.md"), "utf8"), /watch a running dsh job in `\/tasks` \(Enter opens it\)/i);
+});

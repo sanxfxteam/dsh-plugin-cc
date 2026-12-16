@@ -56,6 +56,8 @@ Already have a built [deepseek-harness](https://github.com/deepseek-ai/deepseek-
 | `/dsh:tail [run-id]` | Read a run's dsh log, live or finished: last tool calls, latest thinking, final answer (`--follow`, `--lines N`, `--reasoning`, `--json`) |
 | `/dsh:stop` / `--broker` | Kill a run / the shared broker |
 
+Watch a running dsh job in `/tasks` (Enter opens it): `/dsh:delegate` and the `dsh-delegate` agent start `tail <run-id> --follow` as a background task that ends with the run.
+
 Flags and failure modes: [docs/commands.md](docs/commands.md). Recovery: [docs/troubleshooting.md](docs/troubleshooting.md).
 
 ## For agents
