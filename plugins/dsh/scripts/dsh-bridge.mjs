@@ -77,9 +77,11 @@ import {
   buildSingleJobSnapshot,
   buildStatusSnapshot,
   filterJobsForSession,
+  readRunRecord,
   reconcileJob,
   resolveCancelableJob,
   resolveResultJob,
+  resolveTailJob,
   sortJobsNewestFirst
 } from "./lib/job-control.mjs";
 import { copyLockFiles, lockFailureHint, lockFileDrift, readLockSet, UNLOCKED } from "./lib/locks.mjs";
@@ -126,6 +128,7 @@ import {
   renderTaskResult
 } from "./lib/render.mjs";
 import { resolveWorkspaceRoot } from "./lib/workspace.mjs";
+import { DEFAULT_TAIL_LINES, followRun, tailRun } from "./lib/session-log.mjs";
 
 const ROOT_DIR = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const REVIEW_SCHEMA = path.join(ROOT_DIR, "schemas", "review-output.schema.json");
@@ -145,6 +148,7 @@ function printUsage() {
       "  node scripts/dsh-bridge.mjs import [--source <jsonl>] [--json]",
       "  node scripts/dsh-bridge.mjs runs [run-id] [--all] [--json]",
       "  node scripts/dsh-bridge.mjs show [run-id] [--json]",
+      "  node scripts/dsh-bridge.mjs tail [run-id] [--lines N] [--follow] [--interval <s>] [--reasoning|--no-reasoning] [--json]",
       "  node scripts/dsh-bridge.mjs stop [run-id] [--broker] [--json]"
     ].join("\n")
   );
@@ -1401,6 +1405,43 @@ async function handleShow(argv) {
   outputCommandResult({ job, stored }, renderStoredJobResult(job, stored), options.json);
 }
 
+async function handleTail(argv) {
+  const { options, positionals } = parseCommandInput(argv, {
+    valueOptions: ["cwd", "lines", "interval"],
+    booleanOptions: ["json", "follow", "reasoning", "no-reasoning"]
+  });
+  const cwd = resolveCommandCwd(options);
+  const { workspaceRoot, job, jobs } = resolveTailJob(cwd, positionals[0] ?? null);
+  const lines = options.lines !== undefined ? Number.parseInt(options.lines, 10) : DEFAULT_TAIL_LINES;
+  if (!Number.isFinite(lines) || lines < 0) {
+    throw new Error(`--lines takes a number of tool calls, got "${options.lines}".`);
+  }
+  const reasoning = options["no-reasoning"] ? "off" : options.reasoning ? "more" : "default";
+  if (!options.follow) {
+    const { payload, rendered } = tailRun({ job, jobs, workspaceRoot, lines, reasoning });
+    outputCommandResult(payload, rendered, options.json);
+    return;
+  }
+  const intervalSeconds = options.interval !== undefined ? Number(options.interval) : 2;
+  if (!Number.isFinite(intervalSeconds) || intervalSeconds <= 0) {
+    throw new Error(`--interval takes seconds, got "${options.interval}".`);
+  }
+  // Ctrl-C ends the follow cleanly; the run itself is never touched.
+  const abort = new AbortController();
+  process.once("SIGINT", () => abort.abort());
+  await followRun({
+    job,
+    jobs,
+    workspaceRoot,
+    lines,
+    reasoning,
+    json: options.json,
+    intervalMs: intervalSeconds * 1000,
+    getJob: () => readRunRecord(workspaceRoot, job.id),
+    signal: abort.signal
+  });
+}
+
 async function handleStop(argv) {
   const { options, positionals } = parseCommandInput(argv, { valueOptions: ["cwd"], booleanOptions: ["json", "broker"] });
   const cwd = resolveCommandCwd(options);
@@ -1504,6 +1545,7 @@ const HANDLERS = {
   import: handleImport,
   runs: handleRuns,
   show: handleShow,
+  tail: handleTail,
   stop: handleStop
 };
 

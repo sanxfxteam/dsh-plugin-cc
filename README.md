@@ -53,6 +53,7 @@ Already have a built [deepseek-harness](https://github.com/deepseek-ai/deepseek-
 | `/dsh:delegate <task>` | Background handoff via the `dsh-delegate` subagent |
 | `/dsh:import` | Weak-import this conversation into a resumable dsh session |
 | `/dsh:runs` / `/dsh:show` | List runs / replay a stored result |
+| `/dsh:tail [run-id]` | Read a run's dsh log, live or finished: last tool calls, latest thinking, final answer (`--follow`, `--lines N`, `--reasoning`, `--json`) |
 | `/dsh:stop` / `--broker` | Kill a run / the shared broker |
 
 Flags and failure modes: [docs/commands.md](docs/commands.md). Recovery: [docs/troubleshooting.md](docs/troubleshooting.md).

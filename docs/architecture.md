@@ -56,6 +56,7 @@ Each of these is a design decision downstream of a verified DSH behavior (all pi
 - `lib/broker-client.mjs` — the only file that talks to the broker socket.
 - `lib/git.mjs`, `lib/claude-session-transfer.mjs` — context collection (git diffs, transcript digests).
 - `lib/state.mjs`, `lib/tracked-jobs.mjs`, `lib/job-control.mjs` — durable job state and lifecycle.
-- `lib/render.mjs` — all user-facing text.
+- `lib/render.mjs` — all user-facing text, except `tail`'s.
+- `lib/session-log.mjs` — reads dsh's session logs for `tail`: zstd frames, run → session link, the summary and its text, `--follow`, secret redaction.
 
-Keeping DSH knowledge inside `dsh.mjs`, `dsh-broker.mjs`, and the inserted bootstrap plugin means a DSH upgrade audit touches those files plus [dsh-compat.md](dsh-compat.md).
+Keeping DSH knowledge inside `dsh.mjs`, `dsh-broker.mjs`, `session-log.mjs`, and the inserted bootstrap plugin means a DSH upgrade audit touches those files plus [dsh-compat.md](dsh-compat.md).

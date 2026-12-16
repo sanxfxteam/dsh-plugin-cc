@@ -57,7 +57,7 @@ export function renderStatusReport(report) {
     return "No DeepSeek Harness runs recorded for this workspace.\n";
   }
   const lines = ["DeepSeek Harness runs (newest first):", ...report.jobs.map(jobLine)];
-  lines.push("", "Details: /dsh:show <run-id> · Stop: /dsh:stop <run-id>");
+  lines.push("", "Details: /dsh:show <run-id> · Log: /dsh:tail <run-id> · Stop: /dsh:stop <run-id>");
   return `${lines.join("\n")}\n`;
 }
 

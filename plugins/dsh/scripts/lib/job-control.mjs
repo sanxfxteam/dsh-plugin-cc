@@ -1,4 +1,4 @@
-/** Job queries backing `runs`, `show`, and `stop`. */
+/** Job queries backing `runs`, `show`, `tail`, and `stop`. */
 
 import { isPidAlive } from "./process.mjs";
 import { listJobs, readStoredJob as readStoredJobFile } from "./state.mjs";
@@ -93,6 +93,30 @@ export function resolveCancelableJob(cwd, reference) {
     throw new Error("No active run to stop.");
   }
   return { workspaceRoot, job: active };
+}
+
+/**
+ * Resolve the run `tail` reads: by reference, else the newest active run,
+ * else the newest run. Returns the reconciled job (stored file merged over the
+ * index entry, so its request is there) and the workspace's other runs.
+ */
+export function resolveTailJob(cwd, reference) {
+  const workspaceRoot = resolveWorkspaceRoot(cwd);
+  const jobs = sortJobsNewestFirst(listJobs(workspaceRoot)).map(reconcileJob);
+  const entry = reference
+    ? (jobs.find((job) => job.id === reference) ?? jobs.find((job) => job.id.startsWith(reference)))
+    : (jobs.find((job) => CANCELABLE_STATUSES.has(job.status) && job.status !== "stale") ?? jobs[0]);
+  if (!entry) {
+    throw new Error(reference ? `No run found matching "${reference}". Use /dsh:runs to list runs.` : "No DeepSeek Harness runs recorded for this workspace.");
+  }
+  const stored = readStoredJobFile(workspaceRoot, entry.id);
+  return { workspaceRoot, job: reconcileJob({ ...entry, ...(stored ?? {}) }), jobs };
+}
+
+/** Current reconciled record of one run, or null once it is gone. */
+export function readRunRecord(workspaceRoot, jobId) {
+  const entry = listJobs(workspaceRoot).find((job) => job.id === jobId);
+  return entry ? reconcileJob(entry) : null;
 }
 
 /** Resolve the job whose stored result `show` should replay. */

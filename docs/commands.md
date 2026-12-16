@@ -70,7 +70,19 @@ Weak import: compresses the Claude transcript (explicit `--source <jsonl>`, else
 
 ## `/dsh:runs` → `runs`, `/dsh:show` → `show`
 
-`runs` lists this Claude session's jobs newest-first (`--all` for the whole workspace); `runs <id>` shows one job's live status, reconciling recorded `running` against actual pid liveness (dead pids render as `stale`). `show [id]` replays the stored rendered result of a finished run (default: most recent finished).
+`runs` lists this Claude session's jobs newest-first (its `Details:` line names `/dsh:show`, `/dsh:tail` and `/dsh:stop`) (`--all` for the whole workspace); `runs <id>` shows one job's live status, reconciling recorded `running` against actual pid liveness (dead pids render as `stale`). `show [id]` replays the stored rendered result of a finished run (default: most recent finished).
+
+## `/dsh:tail` → `tail`
+
+`tail [id] [--lines N] [--follow] [--reasoning|--no-reasoning] [--json] [--interval <s>]` reads a run's dsh session log (`$DSH_HOME/sessions/--<workspace>--/<session>/session.jsonl.zstd`, default `~/.dsh`) and prints: status, elapsed time, turn and step count, the last N tool calls (default 10) with their tool, main argument (path, pattern or command) and result (`✓` ok, `✗` failed with its first error line, `…` running), the tail of the latest thinking and text stitched from the streamed chunks (about 800 characters; `--reasoning` about 4000; `--no-reasoning` text only), and the final answer once the run has finished. Default run: the newest active one, else the newest. A recorded `queued` whose session is already working shows as `running`.
+
+How a run is linked to its session, shown on the `dsh session:` line:
+- broker runs (`--session`, `--resume`, import) record `dshSessionId`, the session's folder name: `matched by session id`. A broker session holds every turn sent to it, so only the records between the run's start and finish are read.
+- one-shot runs record no session id (headless dsh does not print one). Their session is the one dsh created in the run's workspace (the session header's `cwd`) within 10 minutes of the run record, whose first user message contains the run's stored prompt or review focus: `matched by start time and prompt`. Runs started close together are paired oldest first, prompt matches before time matches, so each keeps its own session. A run without a stored prompt (a foreground run) is matched by time only, and the line says to check it.
+
+`--follow` prints the summary, then every 2 s (`--interval`) only the new tool calls, failures and text, until the run's record is terminal (`completed`, `failed`, `cancelled`, `stale`) or removed, or Ctrl-C. While the run has no session yet it waits for one. With `--json`, `--follow` prints one JSON event per line (`waiting`, `summary`, `tool`, `tool-result`, `text`, `turn-end`, `end`).
+
+The log is a stream of zstd frames written while dsh runs; frames are walked by their headers and a half-written last frame is read on the next pass. Reading it needs zstd in Node's zlib (Node 22.15 or later); without it `tail` says so. Anything that looks like an API key, token or `Authorization` header is printed as `[redacted]`. `tail` only reads: it never signals or changes the run.
 
 ## `/dsh:stop` → `stop`
 

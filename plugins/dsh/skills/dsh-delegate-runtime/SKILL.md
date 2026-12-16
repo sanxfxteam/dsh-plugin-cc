@@ -26,6 +26,7 @@ stdout is the user-facing result; render it verbatim. A nonzero exit means the r
 | `import` | weak-import this conversation into a resumable session | `--source <jsonl>` |
 | `runs` | list runs / one run's status | `[run-id]`, `--all` |
 | `show` | stored result of a finished run | `[run-id]` |
+| `tail` | read a run's dsh log, live or finished: last tool calls, latest thinking, final answer | `[run-id]`, `--lines N`, `--follow`, `--reasoning`, `--no-reasoning`, `--json` |
 | `stop` | kill a run's process tree / the broker | `[run-id]`, `--broker` |
 
 ## Facts that shape correct usage
@@ -37,6 +38,7 @@ stdout is the user-facing result; render it verbatim. A nonzero exit means the r
 - `--model`/`--effort` work on one-shot runs; a `--resume` keeps the broker's startup model. Plugin defaults when omitted: model `deepseek-v4-pro`, effort `max` (one-shot and broker alike).
 - Agent mode defaults to `standard` (full toolset from request #1, no overlay). `--mode minimal` locks bash + str_replace_editor for the whole run (a write run: glob, grep, read, edit, write); `--mode anchored-standard` shows that pair until this session records a tool call or assistant reply, then restores the full catalog. `DSH_CC_MODE` and the persisted `/dsh:setup --mode` default sit between flag and built-in. A live broker keeps its startup mode — a `--session` run resolving a different mode errors and names `/dsh:stop --broker`.
 - `--background` returns immediately with a run id; the actual work continues in a detached worker. Poll `runs <id>`, fetch `show <id>`.
+- `tail <id>` shows what a run is doing from dsh's own session log (read-only; it never touches the run). `tail <id> --follow` prints new tool calls and text every 2 s and exits by itself when the run ends; never run it in the foreground. A `matched by start time only` session line means the link is a guess: say so.
 - `stop` kills processes; a mid-turn broker stop discards all in-memory dsh sessions for the workspace.
 - Environment: `DSH_BINARY` overrides the dsh executable; `DSH_CC_SESSION_ID`/`DSH_CC_TRANSCRIPT_PATH` are exported by the SessionStart hook — never set them manually.
 

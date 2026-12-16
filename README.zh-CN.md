@@ -52,6 +52,7 @@ broker（`--session` / `--resume` / `/dsh:import`）沿用启动时的模式。�
 | `/dsh:delegate <task>` | 后台委派 |
 | `/dsh:import` | 把当前对话弱导入可恢复 dsh 会话 |
 | `/dsh:runs` / `/dsh:show` | 列出运行 / 回放结果 |
+| `/dsh:tail [run-id]` | 查看任务的 dsh 日志（运行中或已完成）：最近的工具调用、最新思考、最终回答（`--follow`、`--lines N`、`--reasoning`、`--json`） |
 | `/dsh:stop` / `--broker` | 停止运行 / 共享 broker |
 
 完整参数：[docs/zh-CN/commands.md](docs/zh-CN/commands.md)。排障：[docs/zh-CN/troubleshooting.md](docs/zh-CN/troubleshooting.md)。

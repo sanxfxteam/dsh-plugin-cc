@@ -70,6 +70,13 @@ Everything this plugin assumes about DeepSeek Harness, verified against **`@deep
 | Final response = last `assistant/message` event's `data.message.content` text blocks, concatenated | sdk/client `finalResponse` | `dsh-broker.mjs` `finalResponse` |
 | No cancel and no per-session close on the wire; abandoning a turn means killing the runtime process | sdk/protocol Known Limitations | stop semantics, `stop --broker` |
 
+## Session logs (read by `tail`)
+
+| Fact | Verification | Consumed by |
+|---|---|---|
+| Each session writes `$DSH_HOME/sessions/--<cwd, non-alphanumerics as '-'>--/<session-id>/session.jsonl.zstd`: a stream of zstd frames, appended while it runs, holding JSONL records. The first record is `{ type: "session", id, createdAt, cwd }`; the rest carry `time` (or `time0` for chunk batches) and `data.turn` / `data.step`. Broker sessions are named by the sessionId sent on the wire (`cc-<uuid>`); headless sessions are `session-<uuid>` and the id is not printed | a real session folder after one headless run and one broker run (0.1.1-rc.2) | `lib/session-log.mjs` |
+| Records read: `turn/start`, `turn/end` (`data.reason.kind`), `step/start`, `user/message` (first one with `source.kind: "user"` is the task), `reasoning-chunks` / `text-chunks` (`data.texts[]`, `data.index`), `tool/call` (`callId`, `name`, `arguments` as a JSON string), `tool/result` (`message.content[].toolCallId`, `isError`), `assistant/message` (`message.content[]` text and tool-call parts) | same session files | `lib/session-log.mjs` `SessionState` |
+
 ## Credentials
 
 | Fact | Verification | Consumed by |

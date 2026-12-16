@@ -74,6 +74,8 @@ JSON payload 携带 `agentMode`（broker 承载的运行上报 broker 实际组�
 
 `runs` 按新到旧列出当前 Claude 会话的任务；`--all` 包含工作区内其他会话。`runs <id>` 查看单个任务并校验 PID 存活状态，进程已消失时显示 `stale`。`show [id]` 重放已完成任务保存的结果。
 
+`/dsh:tail [id]` 读取任务的 dsh 会话日志（运行中或已完成）：状态、耗时、最近的工具调用（`--lines N`）、最新的思考或文本（`--reasoning` 更多，`--no-reasoning` 不显示思考）以及最终回答；`--follow` 每 2 秒只打印新内容，任务结束时自动退出。细节见英文版 [commands.md](../commands.md#dshtail--tail)。
+
 ## `/dsh:stop` → `stop`
 
 `stop [id]` 先原子认领终态，再终止进程树；默认选择最新活动任务。已结束任务会返回 `already finished`，并且绝不会向其历史 PID 发送信号。`stale` 任务只标记取消，不发送信号。
